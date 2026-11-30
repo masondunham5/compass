@@ -85,7 +85,7 @@ $pythonw = Join-Path $projectRoot ".venv\Scripts\pythonw.exe"
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $credential = Get-Credential -UserName $user -Message "Your Windows password for $user (so Compass can start before anyone signs in)"
 $password = $credential.GetNetworkCredential().Password
-$serverAction = New-ScheduledTaskAction -Execute $pythonw -Argument "-m uvicorn app:app --host 127.0.0.1 --port $Port --log-level warning" -WorkingDirectory $projectRoot
+$serverAction = New-ScheduledTaskAction -Execute $pythonw -Argument "`"$(Join-Path $projectRoot 'scripts\run_server.py')`" --port $Port" -WorkingDirectory $projectRoot
 $always = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName "Compass - Server" -Action $serverAction -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $always `
@@ -97,7 +97,7 @@ try {
     Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/" -TimeoutSec 15 | Out-Null
     Write-Host "Compass is running on this computer." -ForegroundColor Green
 } catch {
-    Write-Host "Compass didn't answer yet. Check Task Scheduler > 'Compass - Server' (Last Run Result)." -ForegroundColor Yellow
+    Write-Host "Compass didn't answer yet. Wait a few seconds and open http://127.0.0.1:$Port, or read why it stopped in data\server.log." -ForegroundColor Yellow
 }
 
 # 5. Daily off-site backup -------------------------------------------------------------------
