@@ -43,15 +43,18 @@ from readiness import CheckIn, deterministic_training_recommendation, health_rec
 
 
 async def _refresh_calendars_forever() -> None:
-    """Every 30 min: refresh calendar links that are 3+ hours old, then push the plan to Outlook (if connected)."""
+    """Every 30 min: refresh calendar links that are 3+ hours old, then auto-plan today and tomorrow
+    and sync with Outlook (or just sync, when auto-plan is off)."""
     import asyncio
 
-    from assistant import calendars, outlook
+    from assistant import autoplan, calendars, outlook
 
     def refresh() -> None:
         with connection() as db:
             calendars.sync_stale(db)
-        outlook.sync_quietly()
+        result = autoplan.run_quietly()
+        if not result or not result.get("ran"):
+            outlook.sync_quietly()
 
     await asyncio.sleep(5)
     while True:

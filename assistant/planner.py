@@ -29,16 +29,17 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from assistant import availability, events, places, school, work
+from assistant import availability, events, places, routines, school, work
 
 SETTINGS = {
     "day_start": 7 * 60 + 30,   # earliest block (nothing is planned before 7:30 AM)
-    "day_end": 22 * 60 + 30,    # latest block end
+    "day_end": 21 * 60 + 30,    # latest block end: keeps at least an hour free every evening (routines may go later)
     "max_block": 90, "min_block": 30, "gap": 15,
     "daily_study_cap": 240,     # minutes of schoolwork per day
     "study_start": 9 * 60,      # study blocks don't start before this
     "review_blocks": 2, "review_minutes": 60,
     "daily_task_cap": 120,      # minutes of personal to-dos per day
+    "sunday_share": 0.5,        # Sundays get this share of the study / to-do caps (a lighter day)
     "max_moves": 3,             # personal Outlook events suggested for moving per draft
 }
 WORKOUT_WINDOW = (15 * 60, 20 * 60)
@@ -81,16 +82,22 @@ class Day:
     task_minutes: int = 0
     held: list[dict[str, Any]] = field(default_factory=list)  # movable personal Outlook events (busy too)
 
-    def free(self, gap: int) -> list[tuple[int, int]]:
+    def free(self, gap: int, until: int | None = None) -> list[tuple[int, int]]:
         """Free intervals between open_from and day end, keeping `gap` minutes around busy blocks."""
+        until = SETTINGS["day_end"] if until is None else until
         slots, cursor = [], self.open_from
         for a, b in sorted(self.busy + [(h["start"], h["end"]) for h in self.held]):
             if a - gap > cursor:
-                slots.append((cursor, a - gap))
+                slots.append((cursor, min(a - gap, until)))
             cursor = max(cursor, b + gap)
-        if SETTINGS["day_end"] > cursor:
-            slots.append((cursor, SETTINGS["day_end"]))
+        if until > cursor:
+            slots.append((cursor, until))
         return [(a, b) for a, b in slots if b > a]
+
+    def cap(self, key: str) -> int:
+        """Daily study / to-do cap; Sundays are lighter."""
+        full = SETTINGS[key]
+        return int(full * SETTINGS["sunday_share"]) if self.date.weekday() == 6 else full
 
     def take(self, start: int, minutes: int) -> None:
         self.busy.append((start, start + minutes))
@@ -195,7 +202,7 @@ def build(db: sqlite3.Connection, start: date | None = None, days: int = 7, now:
     db.commit()  # don't hold a write lock while the rest of the draft is built
     every_block = _accepted(db, start, horizon_end)
     plan_days = _build_days(db, start, days, now, every_block)  # missed blocks keep their slot busy…
-    accepted = [b for b in every_block if b["outcome"] != "missed"]  # …but don't count as work done
+    accepted = [b for b in every_block if b["outcome"] not in ("missed", "dismissed")]  # …but don't count as work done
     drafts: list[dict[str, Any]] = []
     warnings: list[str] = []
     accepted_refs = {(b["kind"], b["ref"]) for b in accepted}
@@ -236,6 +243,27 @@ def build(db: sqlite3.Connection, start: date | None = None, days: int = 7, now:
                 moves_left[0] -= 1
         return remaining
 
+    # 0. Routines (meals, job applications, …) inside their time windows. One block per routine
+    #    per day; a routine block removed in Outlook isn't put back that day.
+    routine_days = {b["ref"] for b in every_block if b["kind"] == "routine"}
+    for day in plan_days.values():
+        for routine in routines.due_on(db, day.date):
+            ref = f"{routine['id']}:{day.date.isoformat()}"
+            if ref in routine_days:
+                continue
+            slot = None
+            for a, b in day.free(SETTINGS["gap"], until=max(SETTINGS["day_end"], routine["window_end"])):
+                a, b = max(a, routine["window_start"]), min(b, routine["window_end"])
+                if b - a >= routine["minutes"]:
+                    slot = a
+                    break
+            if slot is None:
+                if day.date > now.date() or routine["window_end"] > day.open_from:
+                    warnings.append(f"No room for {routine['title']} on {day.date.strftime('%a %b %d')} between "
+                                    f"{clock(routine['window_start'])} and {clock(routine['window_end'])}.")
+                continue
+            add(day, slot, routine["minutes"], "routine", ref, routine["title"])
+
     # 1. Workouts on their planned day.
     sessions = db.execute("SELECT id, session_date, kind, title, minutes FROM sessions WHERE status = 'planned' AND session_date BETWEEN ? AND ? AND kind IN ('strength', 'run', 'mobility') ORDER BY session_date",
                           (start.isoformat(), horizon_end.isoformat())).fetchall()
@@ -262,7 +290,7 @@ def build(db: sqlite3.Connection, start: date | None = None, days: int = 7, now:
         if block["kind"] in ("study", "review", "task"):
             done_minutes[block["ref"]] = done_minutes.get(block["ref"], 0) + block["end"] - block["start"]
     # Accepted blocks outside the window still count toward their task.
-    for row in db.execute("SELECT ref, SUM(end - start) FROM plan_blocks WHERE kind IN ('study', 'review', 'task') AND outcome != 'missed' AND (block_date < ? OR block_date > ?) GROUP BY ref",
+    for row in db.execute("SELECT ref, SUM(end - start) FROM plan_blocks WHERE kind IN ('study', 'review', 'task') AND outcome NOT IN ('missed', 'dismissed') AND (block_date < ? OR block_date > ?) GROUP BY ref",
                           (start.isoformat(), horizon_end.isoformat())):
         done_minutes[row[0]] = done_minutes.get(row[0], 0) + row[1]
     for day in plan_days.values():
@@ -283,7 +311,7 @@ def build(db: sqlite3.Connection, start: date | None = None, days: int = 7, now:
             if needed <= 0:
                 break
             day = plan_days.get((exam_day - timedelta(days=back)).isoformat())
-            if not day or day.study_minutes >= SETTINGS["daily_study_cap"]:
+            if not day or day.study_minutes >= day.cap("daily_study_cap"):
                 continue
             slot = _place(day, SETTINGS["review_minutes"], earliest=SETTINGS["study_start"])
             if slot is not None:
@@ -322,8 +350,8 @@ def build(db: sqlite3.Connection, start: date | None = None, days: int = 7, now:
                     if remaining <= 0 or day.date > last_day:
                         break
                     placed_today = 0
-                    while remaining > 0 and day.study_minutes < SETTINGS["daily_study_cap"]:
-                        chunk = min(remaining, SETTINGS["max_block"], SETTINGS["daily_study_cap"] - day.study_minutes)
+                    while remaining > 0 and day.study_minutes < day.cap("daily_study_cap"):
+                        chunk = min(remaining, SETTINGS["max_block"], day.cap("daily_study_cap") - day.study_minutes)
                         if chunk < min(SETTINGS["min_block"], remaining):
                             break
                         latest = due_minute if day.date == due_day and not overdue else None
@@ -364,8 +392,8 @@ def build(db: sqlite3.Connection, start: date | None = None, days: int = 7, now:
             for day in sorted(plan_days.values(), key=lambda d: d.date):
                 if remaining <= 0 or day.date > last_day:
                     break
-                while remaining > 0 and day.task_minutes < SETTINGS["daily_task_cap"]:
-                    chunk = min(remaining, SETTINGS["max_block"], SETTINGS["daily_task_cap"] - day.task_minutes)
+                while remaining > 0 and day.task_minutes < day.cap("daily_task_cap"):
+                    chunk = min(remaining, SETTINGS["max_block"], day.cap("daily_task_cap") - day.task_minutes)
                     if chunk < min(SETTINGS["min_block"], remaining):
                         break
                     latest = due.hour * 60 + due.minute if due and day.date == due.date() and due >= now else None
@@ -385,7 +413,7 @@ def build(db: sqlite3.Connection, start: date | None = None, days: int = 7, now:
         if remaining > 0 and due and due.date() <= horizon_end:
             warnings.append(f"Couldn't fit {remaining} min of “{todo['title']}” before it's due ({due.strftime('%a %b %d')}).")
 
-    blocks = [{**b, "status": "accepted"} for b in every_block] + [{**b, "status": "draft"} for b in drafts]
+    blocks = [{**b, "status": "accepted"} for b in every_block if b["outcome"] != "dismissed"] + [{**b, "status": "draft"} for b in drafts]
     for block in blocks:
         block["start_label"], block["end_label"] = clock(block["start"]), clock(block["end"])
     blocks.sort(key=lambda b: (b["block_date"], b["start"]))
@@ -422,7 +450,7 @@ def accept(db: sqlite3.Connection, blocks: list[dict[str, Any]]) -> int:
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     saved = 0
     for block in blocks:
-        if block.get("kind") not in {"study", "review", "workout", "task"}:
+        if block.get("kind") not in {"study", "review", "workout", "task", "routine"}:
             raise ValueError("unknown block kind")
         start, end = int(block["start"]), int(block["end"])
         if not (0 <= start < end <= 24 * 60):
@@ -435,7 +463,7 @@ def accept(db: sqlite3.Connection, blocks: list[dict[str, Any]]) -> int:
     return saved
 
 
-OUTCOMES = {"", "done", "missed"}
+OUTCOMES = {"", "done", "missed"}  # plus "dismissed": removed in Outlook (set by outlook.sync only)
 
 
 def mark(db: sqlite3.Connection, block_id: str, outcome: str, now: datetime | None = None) -> dict[str, Any]:
@@ -494,6 +522,14 @@ def checkin(db: sqlite3.Connection, now: datetime | None = None, days_back: int 
 
 def unaccept(db: sqlite3.Connection, block_id: str | None = None, from_date: str | None = None) -> int:
     if block_id:
+        from assistant import autoplan  # local: autoplan imports planner
+        if autoplan.enabled(db):
+            # Auto-plan would put a deleted block straight back; "dismissed" means "not then"
+            # (like deleting it in Outlook): its work is planned elsewhere, a routine skips the day.
+            stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+            changed = db.execute("UPDATE plan_blocks SET outcome = 'dismissed', outcome_at = ? WHERE id = ? AND outcome = ''", (stamp, block_id)).rowcount
+            if changed:
+                return changed
         return db.execute("DELETE FROM plan_blocks WHERE id = ?", (block_id,)).rowcount
     return db.execute("DELETE FROM plan_blocks WHERE block_date >= ?", (from_date or date.today().isoformat(),)).rowcount
 

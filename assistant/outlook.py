@@ -43,7 +43,7 @@ TARGET = "main"            # outlook_target setting: where linked events live
 MOVABLE_MAX = 4 * 60       # personal events longer than this aren't suggested for moving
 WINDOW_BACK, WINDOW_AHEAD = 1, 21
 READ_AHEAD = 60  # days of your Outlook calendar cached as busy time
-KIND_LABEL = {"study": "Study", "review": "Review", "workout": "Workout", "task": "To-do"}
+KIND_LABEL = {"study": "Study", "review": "Review", "workout": "Workout", "task": "To-do", "routine": ""}  # routines: just the name
 
 
 class OutlookError(RuntimeError):
@@ -244,14 +244,17 @@ def _utc(block_date: str, minutes: int) -> str:
 
 
 NOTE = "Planned in Compass. Change or remove it in Compass — edits made here are overwritten on the next sync."
+PLAN_NOTE = "Planned by Compass. Move or delete it here and Compass plans around it."
 
 
 def event_for(block: dict[str, Any]) -> dict[str, Any]:
+    label = KIND_LABEL.get(block["kind"], "Plan")
+    prefix = f"{label}: " if label else ""
     return {
-        "subject": f"{'✓ ' if block.get('outcome') == 'done' else ''}{KIND_LABEL.get(block['kind'], 'Plan')}: {block['title']}",
+        "subject": f"{'✓ ' if block.get('outcome') == 'done' else ''}{prefix}{block['title']}",
         "start": {"dateTime": _utc(block["block_date"], block["start"]), "timeZone": "UTC"},
         "end": {"dateTime": _utc(block["block_date"], block["end"]), "timeZone": "UTC"},
-        "body": {"contentType": "text", "content": NOTE},
+        "body": {"contentType": "text", "content": PLAN_NOTE},
         "showAs": "busy", "isReminderOn": True, "reminderMinutesBeforeStart": 10, "categories": [CATEGORY],
     }
 
@@ -292,7 +295,7 @@ def _move_to_main(db: sqlite3.Connection, graph: Graph) -> None:
 def _wanted(db: sqlite3.Connection, start: date, end: date) -> dict[str, dict[str, Any]]:
     """Every Outlook event Compass should have written in the window, keyed by link id."""
     from assistant import events  # local import: events doesn't depend on outlook
-    rows = db.execute("SELECT * FROM plan_blocks WHERE block_date BETWEEN ? AND ? AND outcome != 'missed'", (start.isoformat(), end.isoformat()))
+    rows = db.execute("SELECT * FROM plan_blocks WHERE block_date BETWEEN ? AND ? AND outcome NOT IN ('missed', 'dismissed')", (start.isoformat(), end.isoformat()))
     wanted = {row["id"]: event_for(dict(row)) for row in rows}
     wanted.update({occ["id"]: event_for_mine(occ) for occ in events.occurrences(db, start, end)})
     return wanted
@@ -304,7 +307,7 @@ def _stale(db: sqlite3.Connection, link_id: str, wanted: dict[str, Any], start: 
         return False
     if link_id.startswith("mine:"):
         return link_id.rsplit(":", 1)[-1] >= start.isoformat()
-    return not db.execute("SELECT 1 FROM plan_blocks WHERE id = ? AND outcome != 'missed'", (link_id,)).fetchone()  # missed: removed
+    return not db.execute("SELECT 1 FROM plan_blocks WHERE id = ? AND outcome NOT IN ('missed', 'dismissed')", (link_id,)).fetchone()  # missed: removed
 
 
 _sync_lock = threading.Lock()
@@ -331,10 +334,15 @@ def _sync(db: sqlite3.Connection, transport: Transport | None, today: date | Non
     graph = Graph(_access_token(db), transport)
     _move_to_main(db, graph)
     start, end = today - timedelta(days=WINDOW_BACK), today + timedelta(days=WINDOW_AHEAD)
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    counts = {"created": 0, "updated": 0, "deleted": 0, "unchanged": 0, "read": 0, "moved_in_outlook": 0, "removed_in_outlook": 0}
+    items = read_calendar(graph, today)  # first, so changes you made in Outlook are seen before Compass writes
+    links = {row["block_id"]: dict(row) for row in db.execute("SELECT * FROM outlook_links")}
+    seen = {link["event_id"] for link in links.values()}
+    adopt_outlook_edits(db, items, links, today, counts)
+    db.commit()
     wanted = _wanted(db, start, end)
     links = {row["block_id"]: dict(row) for row in db.execute("SELECT * FROM outlook_links")}
-    now = datetime.now().astimezone().isoformat(timespec="seconds")
-    counts = {"created": 0, "updated": 0, "deleted": 0, "unchanged": 0, "read": 0}
     for link_id, link in links.items():  # removed in Compass -> remove from Outlook
         if _stale(db, link_id, wanted, start):
             graph.call("DELETE", f"/me/events/{urllib.parse.quote(link['event_id'])}")
@@ -358,8 +366,8 @@ def _sync(db: sqlite3.Connection, transport: Transport | None, today: date | Non
         db.execute("INSERT OR REPLACE INTO outlook_links (block_id, event_id, fingerprint, synced_at) VALUES (?, ?, ?, ?)", (block_id, created["id"], fingerprint, now))
         db.commit()
         counts["created"] += 1
-    linked = {row[0] for row in db.execute("SELECT event_id FROM outlook_links")}  # includes ones created just now
-    counts["read"], counts["deleted"] = pull_events(db, graph, today, skip=linked, counts=counts)
+    linked = {row[0] for row in db.execute("SELECT event_id FROM outlook_links")} | seen  # includes ones created/removed just now
+    counts["read"], counts["deleted"] = cache_events(db, graph, items, skip=linked, counts=counts)
     _set(db, "outlook_last_sync", now)
     _set(db, "outlook_last_error", None)
     return counts
@@ -371,23 +379,76 @@ def _local(graph_time: dict[str, Any]) -> str:
     return moment.astimezone().replace(tzinfo=None).isoformat(timespec="minutes")
 
 
-def pull_events(db: sqlite3.Connection, graph: Graph, today: date, skip: set[str] | None = None, counts: dict[str, int] | None = None) -> tuple[int, int]:
-    """Cache your main Calendar (yesterday → READ_AHEAD days), minus Compass's own events, as busy time.
-    A Compass-tagged event that isn't linked (a duplicate, or left over) is deleted.
-    Returns (events read, total deleted including `counts["deleted"]`)."""
-    deleted = (counts or {}).get("deleted", 0)
+def read_calendar(graph: Graph, today: date) -> list[dict[str, Any]]:
+    """Every event in your main Calendar from yesterday to READ_AHEAD days out (Compass's own included)."""
     start, end = today - timedelta(days=WINDOW_BACK), today + timedelta(days=READ_AHEAD)
     query = urllib.parse.urlencode({
         "startDateTime": f"{start.isoformat()}T00:00:00Z", "endDateTime": f"{end.isoformat()}T00:00:00Z",
         "$select": "id,subject,start,end,isAllDay,showAs,location,isCancelled,isOrganizer,type,categories", "$top": "250", "$orderby": "start/dateTime",
     })
     url: str | None = f"/me/calendarView?{query}"
-    rows = []
+    items: list[dict[str, Any]] = []
     for _ in range(20):  # page limit
         if not url:
             break
         _, data = graph.call("GET", url)
-        for item in (data or {}).get("value", []):
+        items += (data or {}).get("value", [])
+        url = (data or {}).get("@odata.nextLink")
+    return items
+
+
+def _clock_of(local: str) -> int:
+    return int(local[11:13]) * 60 + int(local[14:16])
+
+
+def adopt_outlook_edits(db: sqlite3.Connection, items: list[dict[str, Any]], links: dict[str, dict[str, Any]], today: date,
+                        counts: dict[str, int]) -> None:
+    """You're allowed to fix the plan in Outlook. For each upcoming plan block Compass wrote (and
+    hasn't changed since): deleted there -> the block is dropped ('dismissed': its work gets planned
+    somewhere else, a routine is skipped that day); moved there -> the block takes the new time."""
+    by_id = {item.get("id"): item for item in items}
+    last_day = (today + timedelta(days=READ_AHEAD - 1)).isoformat()
+    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    for block_id, link in links.items():
+        if block_id.startswith("mine:"):
+            continue  # your own Compass events: Compass stays in charge of those
+        row = db.execute("SELECT * FROM plan_blocks WHERE id = ?", (block_id,)).fetchone()
+        if not row or row["outcome"] or not (today.isoformat() <= row["block_date"] <= last_day):
+            continue
+        block = dict(row)
+        if _fingerprint(event_for(block)) != link["fingerprint"]:
+            continue  # Compass changed it since the last sync; its version wins this once
+        item = by_id.get(link["event_id"])
+        if item is None or item.get("isCancelled"):
+            db.execute("UPDATE plan_blocks SET outcome = 'dismissed', outcome_at = ? WHERE id = ?", (stamp, block_id))
+            db.execute("DELETE FROM outlook_links WHERE block_id = ?", (block_id,))
+            counts["removed_in_outlook"] += 1
+            continue
+        if item.get("isAllDay"):
+            continue
+        begin, finish = _local(item["start"]), _local(item["end"])
+        if finish[:10] != begin[:10] and finish[11:16] != "00:00":
+            continue  # stretched over midnight: leave it
+        new = (begin[:10], _clock_of(begin), _clock_of(finish) if finish[:10] == begin[:10] else 24 * 60)
+        if new != (block["block_date"], block["start"], block["end"]) and new[2] > new[1]:
+            db.execute("UPDATE plan_blocks SET block_date = ?, start = ?, end = ? WHERE id = ?", (*new, block_id))
+            counts["moved_in_outlook"] += 1
+
+
+def pull_events(db: sqlite3.Connection, graph: Graph, today: date, skip: set[str] | None = None, counts: dict[str, int] | None = None) -> tuple[int, int]:
+    """Read and cache your main Calendar (see cache_events)."""
+    return cache_events(db, graph, read_calendar(graph, today), skip, counts)
+
+
+def cache_events(db: sqlite3.Connection, graph: Graph, items: list[dict[str, Any]], skip: set[str] | None = None,
+                 counts: dict[str, int] | None = None) -> tuple[int, int]:
+    """Cache your main Calendar (yesterday -> READ_AHEAD days), minus Compass's own events, as busy time.
+    A Compass-tagged event that isn't linked (a duplicate, or left over) is deleted.
+    Returns (events read, total deleted including `counts["deleted"]`)."""
+    deleted = (counts or {}).get("deleted", 0)
+    rows = []
+    if True:
+        for item in items:
             if item.get("isCancelled") or item.get("id") in (skip or set()):
                 continue
             if CATEGORY in (item.get("categories") or []):  # Compass made it but has no link to it
@@ -402,7 +463,6 @@ def pull_events(db: sqlite3.Connection, graph: Graph, today: date, skip: set[str
             rows.append((item["id"], (item.get("subject") or "Busy")[:200], begin, finish, int(bool(item.get("isAllDay"))),
                          int(item.get("showAs", "busy") not in ("free",)), ((item.get("location") or {}).get("displayName") or "")[:120],
                          int(item.get("isOrganizer", True) is not False), int(item.get("type") in ("occurrence", "exception"))))
-        url = (data or {}).get("@odata.nextLink")
     db.execute("DELETE FROM outlook_events")
     db.executemany("INSERT OR REPLACE INTO outlook_events (id, title, start, end, all_day, busy, location, organizer, series) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
     return len(rows), deleted

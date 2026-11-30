@@ -105,7 +105,7 @@ def _start_times(db: sqlite3.Connection, today: date, days: int) -> dict[str, in
     from assistant import planner
     end = today + timedelta(days=days)
     times = {row["ref"]: row["start"] for row in db.execute(
-        "SELECT ref, start FROM plan_blocks WHERE kind = 'workout' AND outcome != 'missed' AND block_date BETWEEN ? AND ?", (today.isoformat(), end.isoformat()))}
+        "SELECT ref, start FROM plan_blocks WHERE kind = 'workout' AND outcome NOT IN ('missed', 'dismissed') AND block_date BETWEEN ? AND ?", (today.isoformat(), end.isoformat()))}
     try:
         plan = planner.build(db, today, 2)
         for day in plan["days"]:

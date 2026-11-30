@@ -107,16 +107,16 @@ def test_sync_writes_into_the_main_calendar_then_updates_and_deletes(db):
     add_block(db, "b2", 2, 17 * 60, 18 * 60, kind="workout", title="Legs")
     add_block(db, "far", 40, 9 * 60, 10 * 60)  # outside the 3-week window
     first = outlook.sync(db, transport=graph)
-    assert first == {"created": 2, "updated": 0, "deleted": 0, "unchanged": 0, "read": 0}  # its own events aren't read back as busy
+    assert first == {"created": 2, "updated": 0, "deleted": 0, "unchanged": 0, "read": 0, "moved_in_outlook": 0, "removed_in_outlook": 0}  # its own events aren't read back as busy
     assert graph.calendars == {}  # no separate calendar any more
     subjects = sorted(e["subject"] for e in graph.events.values())
     assert subjects == ["Study: CSE 231: Project 07", "Workout: Legs"]
     assert all(e["calendar"] == "main" and e["categories"] == ["Compass"] and e["start"]["timeZone"] == "UTC" for e in graph.events.values())
 
-    assert outlook.sync(db, transport=graph) == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 2, "read": 0}
+    assert outlook.sync(db, transport=graph) == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 2, "read": 0, "moved_in_outlook": 0, "removed_in_outlook": 0}
     db.execute("UPDATE plan_blocks SET start = ?, end = ? WHERE id = 'b1'", (11 * 60, 12 * 60))
     db.execute("DELETE FROM plan_blocks WHERE id = 'b2'")
-    assert outlook.sync(db, transport=graph) == {"created": 0, "updated": 1, "deleted": 1, "unchanged": 0, "read": 0}
+    assert outlook.sync(db, transport=graph) == {"created": 0, "updated": 1, "deleted": 1, "unchanged": 0, "read": 0, "moved_in_outlook": 0, "removed_in_outlook": 0}
     assert len(graph.events) == 1
 
 
@@ -180,14 +180,18 @@ def test_links_survive_a_failed_sync(db):
     add_block(db, "b1", 1, 9 * 60, 10 * 60)
     add_block(db, "b2", 2, 9 * 60, 10 * 60)
 
+    posts = []
+
     def flaky(method, url, headers, body):
-        if "calendarView" in url:
-            return 401, b"{}"  # fails after both events were created
+        if method == "POST":
+            posts.append(url)
+            if len(posts) == 2:
+                return 401, b"{}"  # fails after the first event was created
         return graph(method, url, headers, body)
     with pytest.raises(outlook.OutlookError):
         outlook.sync(db, transport=flaky)
     db.rollback()  # what the caller's `with` block does on an error
-    assert outlook.sync(db, transport=graph)["created"] == 0 and len(graph.events) == 2
+    assert outlook.sync(db, transport=graph)["created"] == 1 and len(graph.events) == 2  # the first one's link survived
 
 
 def test_errors_are_readable_and_never_contain_the_token(db):
@@ -241,3 +245,31 @@ def test_sync_never_holds_the_database_locked_while_waiting_on_outlook(db):
     db.commit()
     outlook.sync(db, transport=watching)
     assert blocked == []
+
+
+def test_moving_or_deleting_a_plan_block_in_outlook_is_kept(db):
+    graph = FakeGraph()
+    add_block(db, "b1", 1, 9 * 60, 10 * 60)
+    add_block(db, "b2", 2, 17 * 60, 18 * 60, kind="workout", title="Legs")
+    outlook.sync(db, transport=graph)
+    by_subject = {e["subject"]: eid for eid, e in graph.events.items()}
+    moved = graph.events[by_subject["Study: CSE 231: Project 07"]]
+    moved["start"] = {"dateTime": outlook._utc((TODAY + timedelta(days=1)).isoformat(), 13 * 60), "timeZone": "UTC"}
+    moved["end"] = {"dateTime": outlook._utc((TODAY + timedelta(days=1)).isoformat(), 14 * 60 + 30), "timeZone": "UTC"}
+    del graph.events[by_subject["Workout: Legs"]]  # you deleted it in Outlook
+
+    result = outlook.sync(db, transport=graph)
+    assert result["moved_in_outlook"] == 1 and result["removed_in_outlook"] == 1 and result["created"] == 0
+    b1 = db.execute("SELECT start, end, outcome FROM plan_blocks WHERE id = 'b1'").fetchone()
+    assert tuple(b1) == (13 * 60, 14 * 60 + 30, "")
+    assert db.execute("SELECT outcome FROM plan_blocks WHERE id = 'b2'").fetchone()[0] == "dismissed"
+    assert len(graph.events) == 1  # the deleted one isn't put back
+    again = outlook.sync(db, transport=graph)
+    assert again["moved_in_outlook"] == 0 and again["created"] == 0 and len(graph.events) == 1
+
+
+def test_routine_events_are_named_plainly(db):
+    graph = FakeGraph()
+    add_block(db, "r1", 1, 12 * 60, 12 * 60 + 30, kind="routine", title="Lunch")
+    outlook.sync(db, transport=graph)
+    assert [e["subject"] for e in graph.events.values()] == ["Lunch"]

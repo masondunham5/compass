@@ -234,6 +234,8 @@ def initialize() -> None:
         ensure_events_schema(db)
         ensure_overrides_schema(db)
         ensure_places_schema(db)
+        from assistant.routines import ensure_schema as ensure_routines_schema
+        ensure_routines_schema(db)
         apply_exercise_aliases(db)
 
 

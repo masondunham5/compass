@@ -166,7 +166,7 @@ async function renderFuel() {
     <p class="faint">General guidance that moves with your runs — not medical advice.</p></article>` : "";
 }
 
-const KIND_LABEL_SHORT = { study: "study", review: "exam review", workout: "workout", task: "to-do", move: "move" };
+const KIND_LABEL_SHORT = { study: "study", review: "exam review", workout: "workout", task: "to-do", routine: "routine", move: "move" };
 
 function renderCalendarSettings(feeds) {
   $("#calendar-list").innerHTML = feeds.map(feed => `<div class="feed"><b>${esc(feed.name)} <span class="muted">· ${esc(feed.kind)}${feed.source === "file" ? " · uploaded file" : ""}</span></b>

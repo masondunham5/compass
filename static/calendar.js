@@ -8,7 +8,7 @@ try { cal.mode = localStorage.getItem("compass.calMode") || "day"; } catch { /* 
 
 const SOURCE_LABEL = { feed: "Calendar", outlook: "Outlook", mine: "Your event", work: "Work", plan: "Plan", draft: "Suggestion", session: "Workout", travel: "Travel" };
 const directionsUrl = destination => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
-const BLOCK_LABEL = { study: "Study", review: "Exam review", workout: "Workout", task: "To-do", move: "Suggested move" };
+const BLOCK_LABEL = { study: "Study", review: "Exam review", workout: "Workout", task: "To-do", routine: "Routine", move: "Suggested move" };
 const REPEAT_LABEL = { none: "Doesn't repeat", daily: "Every day", weekdays: "Weekdays", weekly: "Every week", biweekly: "Every 2 weeks", monthly: "Every month" };
 
 const clockLabel = minutes => { const h = Math.floor(minutes / 60) % 24, m = minutes % 60; return `${(h % 12) || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`; };
@@ -167,7 +167,7 @@ function chip(item) {
 
 function renderLegend() {
   const present = new Set(cal.data.days.flatMap(day => day.items.map(colorKey)));
-  const names = { feed: "School / calendars", outlook: "Outlook", mine: "Your events", work: "Work", study: "Study", review: "Exam review", workout: "Workouts", task: "To-dos", travel: "Travel" };
+  const names = { feed: "School / calendars", outlook: "Outlook", mine: "Your events", work: "Work", study: "Study", review: "Exam review", workout: "Workouts", task: "To-dos", routine: "Routines", travel: "Travel" };
   $("#cal-legend").innerHTML = Object.entries(names).filter(([key]) => present.has(key)).map(([key, label]) => `<span class="c-${key}"><i></i>${label}</span>`).join("")
     + (cal.data.days.some(day => day.items.some(item => item.source === "draft")) ? `<span class="draft-key"><i></i>Suggested</span>` : "");
 }

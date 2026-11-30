@@ -170,7 +170,9 @@ def test_calendar_api_combines_every_source(db):
         assert by_source["feed"]["title"] == "CSE 231 Lecture" and by_source["feed"]["start"] == at(10, 20)
         assert by_source["outlook"]["title"] == "Haircut"
         assert by_source["mine"]["title"] == "Dinner" and by_source["mine"]["event_id"] == created.json()["event"]["id"]
-        assert by_source["draft"]["kind"] == "task" and by_source["draft"]["title"] == "Email advisor"
+        drafts = {item["kind"]: item for item in items if item["source"] == "draft"}
+        assert drafts["task"]["title"] == "Email advisor"
+        assert drafts["routine"]["title"] in ("Lunch", "Dinner")  # default routines are planned too
         todo_id = client.get("/api/assistant/todos").json()["todos"][0]["id"]
         assert client.patch(f"/api/assistant/todos/{todo_id}", json={"done": True}).json()["todos"] == []
         event_id = created.json()["event"]["id"]

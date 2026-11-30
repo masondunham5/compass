@@ -127,7 +127,7 @@ def school_tasks(include_done: bool = False) -> dict[str, Any]:
     with connection() as db:
         forced = planner.forced_overdue(db)
         planned = {}
-        for row in db.execute("SELECT ref, SUM(end - start) AS minutes FROM plan_blocks WHERE kind IN ('study', 'review') AND outcome != 'missed' GROUP BY ref"):
+        for row in db.execute("SELECT ref, SUM(end - start) AS minutes FROM plan_blocks WHERE kind IN ('study', 'review') AND outcome NOT IN ('missed', 'dismissed') GROUP BY ref"):
             planned[row["ref"]] = row["minutes"]
     tasks = []
     for task in school.load_tasks():
@@ -387,14 +387,14 @@ def calendar_view(start: str | None = None, days: int = 7, drafts: bool = True) 
                 if source == "outlook":
                     items[-1].update({"outlook_id": event["id"], "movable": event.get("movable", False), "organizer": event.get("organizer", True),
                                       "series": event.get("series", False), "moving": event["id"] in moving})
-            for block in [b for b in accepted + draft_blocks if b["block_date"] == iso and b["kind"] == "workout" and b.get("outcome") != "missed"]:
+            for block in [b for b in accepted + draft_blocks if b["block_date"] == iso and b["kind"] == "workout" and b.get("outcome") not in ("missed", "dismissed")]:
                 pad = places.workout_padding(db, kinds.get(block["ref"], ""), day, place_list, table)
                 for a, b in ((block["start"] - pad, block["start"]), (block["end"], block["end"] + pad)) if pad else ():
                     items.append({"id": f"travel:{iso}:{a}:gym", "source": "travel", "kind": "travel", "title": f"Travel · {pad} min",
                                   "all_day": False, "start": max(0, a), "end": min(24 * 60, b), "busy": True, "calendar": "Gym trip"})
-            for block in [b for b in accepted if b["block_date"] == iso]:
+            for block in [b for b in accepted if b["block_date"] == iso and b["outcome"] != "dismissed"]:  # removed in Outlook: gone
                 items.append({"id": block["id"], "source": "plan", "kind": block["kind"], "title": block["title"], "all_day": False,
-                              "start": block["start"], "end": block["end"], "busy": block["outcome"] != "missed", "outcome": block["outcome"], "block": block})
+                              "start": block["start"], "end": block["end"], "busy": block["outcome"] not in ("missed", "dismissed"), "outcome": block["outcome"], "block": block})
             for block in [b for b in draft_blocks if b["block_date"] == iso]:
                 clean = {k: v for k, v in block.items() if k not in ("status", "start_label", "end_label")}
                 items.append({"id": block["id"], "source": "draft", "kind": block["kind"], "title": block["title"], "all_day": False,
@@ -564,6 +564,103 @@ def place_settings(payload: PlaceSettings) -> dict[str, Any]:
                 raise HTTPException(status_code=400, detail="Pick one of your places.")
             places._set(db, f"lift_place_{term}", value or None)
         return _places_payload(db)
+
+
+# ---------------------------------------------------------------- routines + auto-plan
+
+class RoutineRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=80)
+    minutes: int | None = Field(default=None, ge=5, le=480)
+    days: str | None = Field(default=None, pattern="^[0-6]{1,7}$")
+    window_start: int | None = Field(default=None, ge=0, le=24 * 60)
+    window_end: int | None = Field(default=None, ge=0, le=24 * 60)
+    active: bool | None = None
+
+
+class AutoplanRequest(BaseModel):
+    enabled: bool
+
+
+@router.get("/routines")
+def routines_list() -> dict[str, Any]:
+    from assistant import autoplan, routines
+    with connection() as db:
+        return {"routines": routines.list_routines(db), "autoplan": autoplan.status(db)}
+
+
+@router.post("/routines")
+def routines_add(payload: RoutineRequest) -> dict[str, Any]:
+    from assistant import outlook, routines
+    if None in (payload.title, payload.minutes, payload.days, payload.window_start, payload.window_end):
+        raise HTTPException(status_code=400, detail="Name, length, days and time window are all needed.")
+    with connection() as db:
+        try:
+            routine = routines.add(db, payload.title, payload.minutes, payload.days, payload.window_start, payload.window_end)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        _replan(db)
+        result = {"routine": routine, "routines": routines.list_routines(db)}
+    outlook.sync_soon()
+    return result
+
+
+@router.patch("/routines/{routine_id}")
+def routines_update(routine_id: str, payload: RoutineRequest) -> dict[str, Any]:
+    from assistant import outlook, routines
+    with connection() as db:
+        try:
+            routine = routines.update(db, routine_id, payload.model_dump(exclude_unset=True))
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="Routine not found.") from error
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        _replan(db)
+        result = {"routine": routine, "routines": routines.list_routines(db)}
+    outlook.sync_soon()
+    return result
+
+
+@router.delete("/routines/{routine_id}")
+def routines_delete(routine_id: str) -> dict[str, Any]:
+    from assistant import outlook, routines
+    with connection() as db:
+        if not routines.delete(db, routine_id):
+            raise HTTPException(status_code=404, detail="Routine not found.")
+        result = {"routines": routines.list_routines(db)}
+    outlook.sync_soon()
+    return result
+
+
+def outlook_sync_soon() -> None:
+    from assistant import outlook
+    outlook.sync_soon()
+
+
+@router.put("/autoplan")
+def autoplan_set(payload: AutoplanRequest) -> dict[str, Any]:
+    from assistant import autoplan
+    with connection() as db:
+        result = autoplan.set_enabled(db, payload.enabled)
+        if payload.enabled:
+            _replan(db)
+    outlook_sync_soon()
+    return result
+
+
+@router.post("/autoplan/run")
+def autoplan_run() -> dict[str, Any]:
+    """Plan today and tomorrow now and write it to Outlook (works even when auto-plan is off)."""
+    from assistant import autoplan
+    with connection() as db:
+        result = autoplan.run(db, force=True)
+        return {**result, "autoplan": autoplan.status(db)}
+
+
+def _replan(db) -> None:
+    """After routine changes: re-plan today and tomorrow right away (if auto-plan is on); the
+    Outlook push follows from the caller's sync_soon()."""
+    from assistant import autoplan
+    autoplan.run(db, sync=False)
 
 
 @router.post("/allday")

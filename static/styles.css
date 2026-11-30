@@ -598,7 +598,7 @@ input[type="range"] { accent-color: var(--accent); }
 
 /* ---------- Calendar grid (Week tab: Day / Week) ---------- */
 .c-feed { --c: #7aa7ff; } .c-outlook { --c: #5cc8d6; } .c-mine { --c: var(--accent); } .c-work { --c: var(--amber); }
-.c-study { --c: var(--green); } .c-review { --c: #f0d264; } .c-workout, .c-strength, .c-run, .c-mobility { --c: var(--red); } .c-task { --c: #f5a3d6; }
+.c-study { --c: var(--green); } .c-review { --c: #f0d264; } .c-workout, .c-strength, .c-run, .c-mobility { --c: var(--red); } .c-task { --c: #f5a3d6; } .c-routine { --c: #7cc6f2; }
 .cal-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 14px; }
 .cal-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 14px; }
 .cal-strip button { display: grid; justify-items: center; gap: 1px; padding: 7px 0 5px; border: 1px solid transparent; border-radius: 14px; background: none; color: var(--muted); }
@@ -797,3 +797,14 @@ select.parking-add { width: auto; padding: 6px 10px; font-size: .88rem; }
 .focus-strip small { color: var(--muted); font-size: .85rem; }
 .focus-strip .btn.small { flex: none; }
 @media (min-width: 1100px) { .focus-strip, .focus-strip[hidden] { display: none; } }
+
+/* ---------- Settings → Planning ---------- */
+.settings-sub { margin: 18px 0 8px; font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.routine-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.routine-list .row-item:first-child { border-top: 0; }
+.routine-list .row-item small { display: block; color: var(--faint); font-size: .82rem; }
+.routine-list .row-item.paused b { color: var(--faint); }
+#routines-body .chip-row { margin-top: 10px; flex-wrap: wrap; }
+.routine-form { display: grid; gap: 10px; margin-top: 14px; }
+.day-chips { display: flex; gap: 6px; }
+.day-chips .chip { width: 38px; padding: 7px 0; text-align: center; }
