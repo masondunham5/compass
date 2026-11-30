@@ -105,6 +105,28 @@ def test_bad_key_and_rate_limit_are_readable_and_never_leak_the_key(db, monkeypa
     assert "limit" in str(error.value)
 
 
+def test_rate_limit_moves_on_to_the_next_model_and_says_when_to_retry(db, monkeypatch):
+    fake = FakeAI([{"role": "assistant", "content": "Sure."}],
+                  models=("openai/gpt-oss-120b", "meta-llama/llama-4-scout-17b-16e-instruct", "whisper-large-v3"))
+    connect(db, monkeypatch, fake)
+    used = []
+
+    def limited(method, url, headers, body):
+        model = json.loads(body)["model"] if body else None
+        used.append(model)
+        if model == "openai/gpt-oss-120b":
+            return 429, b'{"error": {"message": "Rate limit reached for model on tokens per minute (TPM). Please try again in 7.5s."}}'
+        return fake(method, url, headers, body)
+    monkeypatch.setattr(chat, "_http", limited)
+    result = chat.reply(db, [{"role": "user", "content": "how does my week look"}], now=NOW)
+    assert result["reply"] == "Sure." and used == ["openai/gpt-oss-120b", "meta-llama/llama-4-scout-17b-16e-instruct"]
+
+    monkeypatch.setattr(chat, "_http", lambda *a: (429, b'{"error": {"message": "Please try again in 2m3.5s."}}'))
+    with pytest.raises(chat.RateLimited) as error:
+        chat.reply(db, [{"role": "user", "content": "how does my week look"}], now=NOW)
+    assert "in about 2 minutes" in str(error.value)
+
+
 # ---------------------------------------------------------------- built-in commands (no AI)
 
 def test_day_parsing():

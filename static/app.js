@@ -137,8 +137,12 @@ function planKicker(plan) {
 function renderToday() {
   const t = state.today;
   const hour = new Date().getHours();
-  $("#today-kicker").textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";  // assistant.js adds the day's count
-  $("#today-title").textContent = fmtLong(t.today);
+  const viewingToday = state.selectedDay === t.today;
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const kicker = $("#today-kicker");
+  if (!viewingToday) kicker.textContent = state.selectedDay < t.today ? "Looking back · tap today to return" : "Looking ahead · tap today to return";
+  else if (!kicker.textContent.startsWith(greeting)) kicker.textContent = greeting;  // assistant.js adds what's left today
+  $("#today-title").textContent = fmtLong(state.selectedDay);
 
   $("#week-strip").innerHTML = t.week.map(day => {
     const isToday = day.date === t.today;
@@ -147,7 +151,11 @@ function renderToday() {
     const label = `${fmtLong(day.date)}: ${day.state === "done" ? "trained" : day.state === "planned" ? "session planned" : "rest day"}`;
     return `<button type="button" role="tab" class="day${isToday ? " today" : ""}${selected ? " selected" : ""}" data-day="${day.date}" aria-selected="${selected}" aria-label="${esc(label)}"><span class="dow">${letter}</span><span class="num">${asDate(day.date).getDate()}</span><i class="dot ${day.state}"></i></button>`;
   }).join("");
-  $$("#week-strip .day").forEach(button => button.onclick = () => { state.selectedDay = button.dataset.day; renderToday(); });
+  $$("#week-strip .day").forEach(button => button.onclick = () => {
+    state.selectedDay = button.dataset.day;
+    renderToday();
+    if (window.showAgendaFor) window.showAgendaFor(state.selectedDay);
+  });
 
   const selectedDay = t.week.find(day => day.date === state.selectedDay);
   if (state.selectedDay === t.today) renderTodayCard(t); else renderDayCard(selectedDay, t.today);

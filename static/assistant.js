@@ -3,9 +3,14 @@
 
 const timeOf = iso => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
+let agendaToday = null;  // today's agenda + alerts + plan, so tapping back to today needs no refetch
+
 async function renderAssistant() {
   const [agenda, alerts, feeds, todayPlan] = await Promise.all([api("/api/assistant/agenda"), api("/api/assistant/alerts"), api("/api/assistant/calendars"), api("/api/assistant/plan?days=1").catch(() => null)]);
+  agendaToday = { agenda, alerts: alerts.alerts, plan: todayPlan };
   renderAgenda(agenda, alerts.alerts, todayPlan);
+  const selected = typeof state !== "undefined" ? state.selectedDay : null;
+  if (selected && selected !== agenda.date) showAgendaFor(selected);
   if (window.renderCheckin) window.renderCheckin("#checkin-today");
   renderFuel();
   renderCalendarSettings(feeds.calendars);
@@ -61,13 +66,38 @@ function renderOutlook(status) {
 }
 window.renderAssistant = renderAssistant;
 
-function renderAgenda(agenda, alerts, todayPlan = null) {
+/* The Today page's schedule card follows the day picked in the week strip. */
+let agendaRequest = 0;
+async function showAgendaFor(day) {
+  if (agendaToday && day === agendaToday.agenda.date) {
+    renderAgenda(agendaToday.agenda, agendaToday.alerts, agendaToday.plan);
+    return;
+  }
+  const ticket = ++agendaRequest;
+  const agenda = await api(`/api/assistant/agenda?day=${day}`).catch(() => null);
+  if (agenda && ticket === agendaRequest) renderAgenda(agenda, [], null, day);
+}
+window.showAgendaFor = showAgendaFor;
+
+function agendaKicker(agenda) {
+  const now = Date.now();
+  const left = agenda.events.filter(event => !event.all_day && event.busy && new Date(event.end).getTime() > now)
+    .sort((a, b) => new Date(a.start) - new Date(b.start));
+  if (!left.length) return "nothing else on your calendar today";
+  const next = left[0];
+  const nextText = new Date(next.start).getTime() <= now ? `now: ${next.title}` : `next: ${next.title} at ${timeOf(next.start)}`;
+  return `${left.length} left today · ${nextText}`;
+}
+
+function renderAgenda(agenda, alerts, todayPlan = null, day = null) {
+  const isToday = !day || day === agendaToday?.agenda.date;
   const card = $("#agenda-card");
   card.hidden = !agenda.has_calendar;
-  const kicker = $("#today-kicker");
-  const greeting = kicker.textContent.split(" · ")[0];
-  const count = agenda.events.filter(event => event.busy || event.all_day).length;
-  kicker.textContent = agenda.has_calendar ? `${greeting} · ${count ? `${count} on your calendar` : "nothing on your calendar"}` : greeting;
+  if (isToday) {
+    const kicker = $("#today-kicker");
+    const greeting = kicker.textContent.split(" · ")[0];
+    kicker.textContent = agenda.has_calendar ? `${greeting} · ${agendaKicker(agenda)}` : greeting;
+  }
   if (!agenda.has_calendar) return;
   const allDay = agenda.events.filter(event => event.all_day);
   const timed = agenda.events.filter(event => !event.all_day);
@@ -83,8 +113,9 @@ function renderAgenda(agenda, alerts, todayPlan = null) {
   const suggested = (todayPlan?.days?.[0]?.blocks || []).filter(block => block.status === "draft");
   const suggestion = suggested.length ? `<button type="button" class="best-slot as-link" id="review-today-plan">${suggested.length} suggested block${suggested.length === 1 ? "" : "s"} for today (${suggested.map(b => KIND_LABEL_SHORT[b.kind]).filter((v, i, a) => a.indexOf(v) === i).join(" + ")}) — review in Week</button>` : "";
   const examAlerts = alerts.map(alert => `<div class="alert ${esc(alert.level)}" style="margin-top:10px">${icon("alert")}<div><b>${esc(alert.title)}</b><p>${esc(alert.message)}</p></div></div>`).join("");
-  card.innerHTML = `<div class="agenda-head"><h3>Today's schedule</h3><span>${agenda.events.length ? `${busyHours} h busy` : "Nothing on the calendar"}</span></div>
-    ${rows.length ? `<ul class="agenda-list">${rows.map(row => row.html).join("")}</ul>` : `<p class="muted">No classes or events today.</p>`}${slot}${suggestion}${examAlerts}`;
+  const heading = isToday ? "Today's schedule" : `${asDate(day).toLocaleDateString(undefined, { weekday: "long" })}'s schedule`;
+  card.innerHTML = `<div class="agenda-head"><h3>${esc(heading)}</h3><span>${agenda.events.length ? `${busyHours} h busy` : "Nothing on the calendar"}</span></div>
+    ${rows.length ? `<ul class="agenda-list">${rows.map(row => row.html).join("")}</ul>` : `<p class="muted">No classes or events ${isToday ? "today" : "that day"}.</p>`}${slot}${suggestion}${examAlerts}`;
   const review = $("#review-today-plan");
   if (review) review.onclick = () => selectView("week");
 }

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -31,7 +32,9 @@ Transport = Callable[[str, str, dict[str, str], "bytes | None"], "tuple[int, byt
 
 PROVIDERS = {
     "groq": {"name": "Groq", "prefix": "gsk_", "base": "https://api.groq.com/openai/v1",
-             "prefer": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "moonshotai/kimi-k2-instruct", "llama-3.3-70b-versatile"],
+             # Free-tier limits are per model, so when one is used up the next one is tried.
+             "prefer": ["openai/gpt-oss-120b", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.3-70b-versatile",
+                        "moonshotai/kimi-k2-instruct", "openai/gpt-oss-20b"],
              "match": ["gpt-oss", "kimi", "llama", "qwen"]},
     "xai": {"name": "xAI Grok", "prefix": "xai-", "base": "https://api.x.ai/v1", "prefer": [], "match": ["grok-4", "grok-3", "grok"]},
     "gemini": {"name": "Google Gemini", "prefix": "AIza", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -45,6 +48,10 @@ PROPOSAL_TTL = 60 * 60
 
 class ChatError(RuntimeError):
     """User-facing; never contains the key."""
+
+
+class RateLimited(ChatError):
+    """The provider's free limit for this model was hit (HTTP 429)."""
 
 
 # ---------------------------------------------------------------- key + provider
@@ -105,7 +112,9 @@ def _call(provider: str, key: str, method: str, path: str, payload: dict[str, An
     if status in (401, 403):
         raise ChatError(f"{info['name']} didn't accept the API key. Check it in Settings → AI assistant.")
     if status == 429:
-        raise ChatError(f"{info['name']}'s free limit was reached for now. Wait a minute and try again — built-in commands still work.")
+        wait = re.search(r"try again in ([0-9hms.]+)", raw.decode(errors="replace"))
+        when = f"in about {_nice_wait(wait.group(1))}" if wait else "in a minute"
+        raise RateLimited(f"{info['name']}'s free limit was reached for now. Try again {when} — built-in commands still work.")
     if status >= 400:
         try:
             message = json.loads(raw).get("error", {}).get("message", "")
@@ -113,6 +122,22 @@ def _call(provider: str, key: str, method: str, path: str, payload: dict[str, An
             message = ""
         raise ChatError(f"{info['name']} returned an error ({status}). {str(message).replace(key, '…')[:200]}".strip())
     return json.loads(raw) if raw else {}
+
+
+def _nice_wait(text: str) -> str:
+    """Groq says e.g. "7.5s", "2m3.1s" or "1h4m"; round it for a person."""
+    parts = dict((unit, float(value)) for value, unit in re.findall(r"([0-9.]+)([hms])", text))
+    seconds = parts.get("h", 0) * 3600 + parts.get("m", 0) * 60 + parts.get("s", 0)
+    if seconds < 90:
+        return f"{max(1, round(seconds))} seconds"
+    if seconds < 3600:
+        return f"{round(seconds / 60)} minutes"
+    return f"{round(seconds / 3600, 1):g} hours"
+
+
+def fallback_models(provider: str, models: list[str], current: str) -> list[str]:
+    """Other good models from the same provider, in order, to use when `current` is rate-limited."""
+    return [m for m in PROVIDERS[provider]["prefer"] if m in models and m != current]
 
 
 def pick_model(provider: str, models: list[str]) -> str:
@@ -136,12 +161,14 @@ def save_key(db, key: str, transport: Transport | None = None) -> dict[str, Any]
     key = key.strip()
     provider = provider_for(key)
     listed = _call(provider, key, "GET", "/models", transport=transport)
-    model = pick_model(provider, [m.get("id", "") for m in (listed or {}).get("data", [])])
+    available = [m.get("id", "") for m in (listed or {}).get("data", [])]
+    model = pick_model(provider, available)
     path = _key_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_dpapi(key.encode("utf-8"), protect=True))
     _set(db, "chat_provider", provider)
     _set(db, "chat_model", model)
+    _set(db, "chat_models", json.dumps(fallback_models(provider, available, model)))
     return status(db)
 
 
@@ -149,6 +176,7 @@ def forget_key(db) -> dict[str, Any]:
     _key_path().unlink(missing_ok=True)
     _set(db, "chat_provider", None)
     _set(db, "chat_model", None)
+    _set(db, "chat_models", None)
     return status(db)
 
 
@@ -246,11 +274,11 @@ def schedule_text(db, start: date, days: int) -> str:
             elif kind == "outlook":
                 tag = f"personal Outlook {alias('o', event['id'])}"
             elif kind == "work":
-                tag = "work shift, read-only"
+                tag = "work"
             else:
-                tag = f"{event.get('feed_name') or 'school calendar'}, read-only"
+                tag = "school"
             free = "" if event.get("busy", True) else ", free"
-            lines.append(f"  {span} {event['title']} [{tag}{free}]")
+            lines.append(f"  {span} {event['title'][:50]} [{tag}{free}]")
         for block in db.execute("SELECT * FROM plan_blocks WHERE block_date = ? ORDER BY start", (iso,)):
             outcome = f", {block['outcome']}" if block["outcome"] else ""
             lines.append(f"  {_hhmm(block['start'])}-{_hhmm(block['end'])} {block['title']} [plan block {alias('b', block['id'])}, {block['kind']}{outcome}]")
@@ -273,7 +301,7 @@ def system_prompt(db, now: datetime) -> str:
 You help change their schedule: workouts, their own events, personal Outlook events, to-dos and plan blocks.
 Rules:
 - Use the action tools to propose changes. Nothing changes until the user taps Confirm, so never say something is done; say what you proposed.
-- School calendar events and work shifts are read-only. Never try to change them; plan around them.
+- Events tagged [school] or [work] are read-only (school calendar, work shifts). Never try to change them; plan around them.
 - Use the exact ids in [brackets] from the schedule. Use YYYY-MM-DD dates and 24-hour HH:MM times.
 - Workouts: to trade two days use swap_workouts (also_next_pairs repeats it for the following pairs of the same two workouts). Keep lifting sessions for the same muscle group at least 48 hours apart when you can.
 - If a request is ambiguous (which event, what time), ask one short question instead of guessing.
@@ -613,11 +641,19 @@ def reply(db, history: list[dict[str, str]], transport: Transport | None = None,
     messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt(db, now)}]
     messages += [{"role": m["role"], "content": str(m["content"])[:2000]} for m in history]
     proposals: list[dict[str, Any]] = []
+    spare = _spare_models(db, provider, key, model, transport)
     for _ in range(MAX_ROUNDS):
         db.commit()  # never hold a database lock while waiting on the AI service
-        data = _call(provider, key, "POST", "/chat/completions",
-                     {"model": model, "messages": messages, "tools": TOOLS, "tool_choice": "auto", "temperature": 0.2, "max_tokens": 900},
-                     transport=transport)
+        while True:
+            try:
+                data = _call(provider, key, "POST", "/chat/completions",
+                             {"model": model, "messages": messages, "tools": TOOLS, "tool_choice": "auto", "temperature": 0.2, "max_tokens": 900},
+                             transport=transport)
+                break
+            except RateLimited:
+                if not spare:
+                    raise
+                model = spare.pop(0)  # that model's free limit is used up; limits are per model
         message = ((data or {}).get("choices") or [{}])[0].get("message") or {}
         calls = message.get("tool_calls") or []
         if not calls:
@@ -633,9 +669,25 @@ def reply(db, history: list[dict[str, str]], transport: Transport | None = None,
             except ValueError:
                 args = {}
             result = _run_tool(db, function.get("name", ""), args if isinstance(args, dict) else {}, proposals)
-            messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result[:6000]})
+            messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result[:3000]})
     return {"reply": "Here's what I'd change — confirm below." if proposals else "That took too many steps. Could you break it into smaller requests?",
             "proposals": proposals, "source": PROVIDERS[provider]["name"]}
+
+
+def _spare_models(db, provider: str, key: str, model: str, transport: Transport | None) -> list[str]:
+    """Models to fall back to on a rate limit (saved with the key; looked up once for older keys)."""
+    saved = _setting(db, "chat_models")
+    if saved is None:
+        try:
+            listed = _call(provider, key, "GET", "/models", transport=transport)
+            saved = json.dumps(fallback_models(provider, [m.get("id", "") for m in (listed or {}).get("data", [])], model))
+        except ChatError:
+            return []
+        _set(db, "chat_models", saved)
+    try:
+        return [m for m in json.loads(saved) if m != model]
+    except ValueError:
+        return []
 
 
 # ---------------------------------------------------------------- API

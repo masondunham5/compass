@@ -161,14 +161,20 @@ def garmin_activity_kind(activity_type: str) -> str | None:
     return None
 
 
-def match_garmin_activities(db: sqlite3.Connection) -> int:
-    """Pair each unlinked Garmin activity with the same-day session of the same kind.
+AUTO_SOURCE = "Garmin (matched automatically)"
 
-    A still-planned session is marked completed using Garmin's duration/HR, so a
-    workout recorded on the watch and planned here appears once, not twice. A
-    session already completed in Compass is only linked. Activities with no
-    same-day, same-kind session stay as standalone history.
+
+def match_garmin_activities(db: sqlite3.Connection) -> int:
+    """Pair each unlinked Garmin activity with a session.
+
+    Runs: a planned run on the same day (else the day before/after) is marked completed with
+    the watch's distance, time and heart rate; a run with no planned run becomes a new completed
+    run session, so every run recorded on the watch is tracked.
+    Strength: the watch can't tell chest day from leg day, so a strength activity never completes
+    a planned workout; it is only linked to a strength session already completed in Compass that
+    day (adding its duration/HR). Anything else stays as standalone history.
     """
+    undo_auto_strength(db)
     today = date.today().isoformat()
     rows = db.execute(
         "SELECT * FROM imported_activities WHERE linked_session_id IS NULL AND source = 'Garmin API' AND activity_date <= ? ORDER BY activity_date, imported_at",
@@ -181,13 +187,79 @@ def match_garmin_activities(db: sqlite3.Connection) -> int:
     for shifted, candidates in ((False, rows), (True, leftovers)):
         for activity in list(candidates):
             matched += _link_activity(db, activity, shifted, leftovers)
+    for activity in leftovers:  # runs with no planned run nearby: record them as their own session
+        if garmin_activity_kind(activity["activity_type"]) == "run" and not _linked(db, activity["id"]):
+            matched += _create_run(db, activity)
     return matched
+
+
+def _linked(db: sqlite3.Connection, activity_id: str) -> bool:
+    row = db.execute("SELECT linked_session_id FROM imported_activities WHERE id = ?", (activity_id,)).fetchone()
+    return bool(row and row[0])
+
+
+def _activity_metrics(activity: sqlite3.Row) -> dict[str, Any]:
+    metrics: dict[str, Any] = {"source": AUTO_SOURCE, "garmin_activity_id": activity["id"],
+                               "duration_minutes": activity["duration_minutes"], "average_hr": activity["average_hr"], "max_hr": activity["max_hr"]}
+    if activity["distance_miles"]:
+        metrics["distance_miles"] = activity["distance_miles"]
+        if activity["duration_minutes"]:
+            metrics["pace_seconds_per_mile"] = round(activity["duration_minutes"] * 60 / activity["distance_miles"])
+    return metrics
+
+
+def _create_run(db: sqlite3.Connection, activity: sqlite3.Row) -> int:
+    session_id = f"garmin-run-{activity['id']}"
+    miles = activity["distance_miles"]
+    minutes = round(activity["duration_minutes"] or 0) or 1
+    title = f"Run · {miles:.1f} mi" if miles else "Run"
+    db.execute(
+        """INSERT OR IGNORE INTO sessions (id, session_date, kind, title, minutes, description, workout_json, status, locked, source)
+           VALUES (?, ?, 'run', ?, ?, ?, '[]', 'completed', 0, 'garmin')""",
+        (session_id, activity["activity_date"], title, minutes, f"Recorded on your Garmin ({activity['title']}); there was no planned run that day."),
+    )
+    db.execute(
+        "INSERT INTO logs (session_id, completed_at, minutes, notes, metrics_json) VALUES (?, ?, ?, ?, ?)",
+        (session_id, datetime.now().astimezone().isoformat(timespec="seconds"), minutes, "Added from a Garmin run.", json.dumps(_activity_metrics(activity))),
+    )
+    db.execute("UPDATE imported_activities SET linked_session_id = ? WHERE id = ?", (session_id, activity["id"]))
+    return 1
+
+
+def undo_auto_strength(db: sqlite3.Connection) -> int:
+    """Older versions completed a planned strength session from any Garmin strength activity,
+    which marked the wrong workout done (the watch only knows "strength"). Put those back to
+    planned: a strength session whose completion came only from that automatic match (no sets
+    were logged in Compass)."""
+    rows = db.execute(
+        """SELECT l.id AS log_id, s.id AS session_id FROM logs l JOIN sessions s ON s.id = l.session_id
+           WHERE s.kind = 'strength' AND s.status = 'completed' AND l.metrics_json LIKE ?
+             AND NOT EXISTS (SELECT 1 FROM set_logs x WHERE x.session_id = s.id)
+             AND (SELECT COUNT(*) FROM logs y WHERE y.session_id = s.id) = 1""",
+        (f'%"{AUTO_SOURCE}"%',),
+    ).fetchall()
+    for row in rows:
+        db.execute("DELETE FROM logs WHERE id = ?", (row["log_id"],))
+        db.execute("UPDATE sessions SET status = 'planned' WHERE id = ?", (row["session_id"],))
+        db.execute("UPDATE imported_activities SET linked_session_id = NULL WHERE linked_session_id = ?", (row["session_id"],))
+    return len(rows)
 
 
 def _link_activity(db: sqlite3.Connection, activity: sqlite3.Row, shifted: bool, leftovers: list) -> int:
     kind = garmin_activity_kind(activity["activity_type"])
     if not kind:
         return 0
+    if kind == "strength":
+        if shifted:
+            return 0
+        session = db.execute(
+            "SELECT * FROM sessions WHERE session_date = ? AND kind = 'strength' AND status = 'completed' ORDER BY title LIMIT 1",
+            (activity["activity_date"],),
+        ).fetchone()
+        if not session:
+            return 0  # never mark a planned lift done from the watch: it can't tell which workout it was
+        db.execute("UPDATE imported_activities SET linked_session_id = ? WHERE id = ?", (session["id"], activity["id"]))
+        return 1
     if not shifted:
         session = db.execute(
             """SELECT * FROM sessions WHERE session_date = ? AND kind = ? AND status IN ('planned', 'completed')
@@ -208,14 +280,7 @@ def _link_activity(db: sqlite3.Connection, activity: sqlite3.Row, shifted: bool,
         if not session:
             return 0
     if session["status"] == "planned":
-        metrics: dict[str, Any] = {
-            "source": "Garmin (matched automatically)", "garmin_activity_id": activity["id"],
-            "duration_minutes": activity["duration_minutes"], "average_hr": activity["average_hr"], "max_hr": activity["max_hr"],
-        }
-        if kind == "run" and activity["distance_miles"]:
-            metrics["distance_miles"] = activity["distance_miles"]
-            if activity["duration_minutes"]:
-                metrics["pace_seconds_per_mile"] = round(activity["duration_minutes"] * 60 / activity["distance_miles"])
+        metrics = _activity_metrics(activity)
         note = f"Completed from a Garmin activity on {activity['activity_date']}." if shifted else "Completed from a Garmin activity on the same day."
         db.execute("UPDATE sessions SET status = 'completed' WHERE id = ?", (session["id"],))
         db.execute(

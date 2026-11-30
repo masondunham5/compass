@@ -6,6 +6,7 @@ Every test points the app at a temporary database and never calls Garmin.
 from __future__ import annotations
 
 import io
+import json
 import sqlite3
 import sys
 import urllib.error
@@ -130,14 +131,51 @@ def test_garmin_activities_match_same_day_sessions_once():
         ]
         for aid, day, kind, miles in activities:
             db.execute("INSERT INTO imported_activities (id, source, activity_date, activity_type, title, distance_miles, duration_minutes, average_hr, imported_at) VALUES (?, 'Garmin API', ?, ?, ?, ?, 30, 120, 't')", (aid, day, kind, kind, miles))
-        assert app.match_garmin_activities(db) == 3
+        assert app.match_garmin_activities(db) == 2
         links = dict(db.execute("SELECT id, linked_session_id FROM imported_activities").fetchall())
-        assert links == {"g1": "s-lift", "g2": "s-run", "g3": "s-done", "g4": None, "g5": None}
+        # A strength activity never completes a planned lift (the watch can't tell chest day from
+        # leg day); it only attaches to a lift already completed in Compass.
+        assert links == {"g1": None, "g2": "s-run", "g3": "s-done", "g4": None, "g5": None}
         statuses = dict(db.execute("SELECT id, status FROM sessions").fetchall())
-        assert statuses == {"s-lift": "completed", "s-run": "completed", "s-done": "completed"}
+        assert statuses == {"s-lift": "planned", "s-run": "completed", "s-done": "completed"}
         # The already-completed session is only linked; no extra completion log is written.
         assert db.execute("SELECT COUNT(*) FROM logs WHERE session_id = 's-done'").fetchone()[0] == 0
         assert app.match_garmin_activities(db) == 0  # idempotent
+
+
+def test_unplanned_garmin_run_becomes_a_completed_run_session():
+    app.initialize()
+    with app.connection() as db:
+        garmin_sync.ensure_schema(db)
+        db.execute("INSERT INTO sessions (id, session_date, kind, title, minutes, status) VALUES ('tempo', '2026-01-05', 'run', 'W1 · Tempo', 40, 'planned')")
+        for aid, day, miles in (("r1", "2026-01-06", 5.0), ("r2", "2026-01-09", 3.1)):
+            db.execute("INSERT INTO imported_activities (id, source, activity_date, activity_type, title, distance_miles, duration_minutes, average_hr, imported_at) "
+                       "VALUES (?, 'Garmin API', ?, 'running', 'Morning Run', ?, 42.5, 150, 't')", (aid, day, miles))
+        assert app.match_garmin_activities(db) == 2
+        links = dict(db.execute("SELECT id, linked_session_id FROM imported_activities").fetchall())
+        assert links == {"r1": "tempo", "r2": "garmin-run-r2"}  # a day off still matches the planned run
+        created = db.execute("SELECT * FROM sessions WHERE id = 'garmin-run-r2'").fetchone()
+        assert (created["session_date"], created["kind"], created["title"], created["minutes"], created["status"]) == ("2026-01-09", "run", "Run · 3.1 mi", 42, "completed")
+        metrics = json.loads(db.execute("SELECT metrics_json FROM logs WHERE session_id = 'garmin-run-r2'").fetchone()[0])
+        assert metrics["distance_miles"] == 3.1 and metrics["average_hr"] == 150
+        assert app.match_garmin_activities(db) == 0  # idempotent
+
+
+def test_old_automatic_strength_completions_are_undone_but_logged_lifts_are_kept():
+    app.initialize()
+    with app.connection() as db:
+        garmin_sync.ensure_schema(db)
+        auto = json.dumps({"source": "Garmin (matched automatically)", "garmin_activity_id": "g1"})
+        for sid in ("legs", "chest"):
+            db.execute("INSERT INTO sessions (id, session_date, kind, title, minutes, status) VALUES (?, '2026-01-05', 'strength', ?, 60, 'completed')", (sid, sid))
+            db.execute("INSERT INTO logs (session_id, completed_at, minutes, notes, metrics_json) VALUES (?, 't', 60, '', ?)", (sid, auto))
+        db.execute("INSERT INTO set_logs (session_id, exercise_index, set_number, weight, reps, completed_at) VALUES ('chest', 0, 1, 135, 8, 't')")
+        db.execute("INSERT INTO imported_activities (id, source, activity_date, activity_type, title, duration_minutes, imported_at, linked_session_id) "
+                   "VALUES ('g1', 'Garmin API', '2026-01-05', 'strength_training', 'Strength', 55, 't', 'legs')")
+        app.match_garmin_activities(db)
+        statuses = dict(db.execute("SELECT id, status FROM sessions").fetchall())
+        assert statuses == {"legs": "planned", "chest": "completed"}  # chest had real sets logged
+        assert db.execute("SELECT linked_session_id FROM imported_activities WHERE id = 'g1'").fetchone()[0] == "chest"
 
 
 def test_lifting_history_import_merges_by_date_and_is_rerunnable(tmp_path):

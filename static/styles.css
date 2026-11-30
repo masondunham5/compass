@@ -30,7 +30,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }  /* no double-tap zoom; pinch still works */
 body {
   margin: 0;
   background: var(--bg);
@@ -759,3 +759,8 @@ select.parking-add { width: auto; padding: 6px 10px; font-size: .88rem; }
 .fuel-card section + section { padding-top: 10px; border-top: 1px solid var(--line); }
 .fuel-card ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: .92rem; display: grid; gap: 4px; }
 .fuel-card .kicker { margin: 0 0 2px; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
+
+/* iOS zooms into any field under 16px when it's focused; keep phone fields at 16px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="range"]), select, textarea { font-size: max(16px, 1em); }
+}
