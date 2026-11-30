@@ -1,9 +1,9 @@
-const CACHE = "compass-v15";
+const CACHE = "compass-v16";
 
 self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE)
-      .then(cache => cache.addAll(["/", "/static/styles.css", "/static/app.js", "/static/manifest.webmanifest", "/static/icon.svg"]))
+      .then(cache => cache.addAll(["/", "/static/styles.css", "/static/app.js", "/static/manifest.webmanifest", "/static/icon.svg", "/static/icon-192.png", "/static/apple-touch-icon.png"]))
       .then(() => self.skipWaiting())
   );
 });

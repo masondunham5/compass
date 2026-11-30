@@ -4,12 +4,28 @@
       <stop stop-color="#281443"/>
       <stop offset="1" stop-color="#100d1d"/>
     </linearGradient>
-    <linearGradient id="mark" x1="125" y1="120" x2="390" y2="392" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#d8b4fe"/>
+    <linearGradient id="north" x1="256" y1="100" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e9d5ff"/>
       <stop offset="1" stop-color="#9333ea"/>
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <path d="M104 277h75l43-111 67 190 42-99h77" fill="none" stroke="url(#mark)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M256 416s-112-65-112-162c0-52 62-78 112-21 50-57 112-31 112 21 0 97-112 162-112 162Z" fill="none" stroke="#f3e8ff" stroke-width="22" stroke-linejoin="round" opacity=".9"/>
+  <!-- bezel -->
+  <circle cx="256" cy="256" r="172" fill="none" stroke="#f3e8ff" stroke-width="16" opacity=".92"/>
+  <!-- north marker -->
+  <path d="M256 58 271 84H241Z" fill="#c084fc"/>
+  <!-- cardinal ticks -->
+  <g stroke="#f3e8ff" stroke-linecap="round" stroke-width="12" opacity=".9">
+    <path d="M256 112v24M256 376v24M112 256h24M376 256h24"/>
+  </g>
+  <!-- intercardinal ticks -->
+  <g stroke="#f3e8ff" stroke-linecap="round" stroke-width="8" opacity=".45" transform="rotate(45 256 256)">
+    <path d="M256 118v14M256 380v14M118 256h14M380 256h14"/>
+  </g>
+  <!-- needle, pointing north-east -->
+  <g transform="rotate(40 256 256)">
+    <path d="M256 104 288 256H224Z" fill="url(#north)"/>
+    <path d="M224 256H288L256 408Z" fill="#e7e2f3" opacity=".88"/>
+  </g>
+  <circle cx="256" cy="256" r="17" fill="#160f27" stroke="#f3e8ff" stroke-width="8"/>
 </svg>
