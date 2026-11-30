@@ -2,12 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#0e0f13">
     <link rel="manifest" href="/static/manifest.webmanifest?v=2">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg?v=2">
     <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-11-30-ui28">
+    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-11-30-ui29">
     <title>Compass</title>
   </head>
   <body>
@@ -43,6 +43,7 @@
             <button class="icon-btn" id="today-checkin" type="button" aria-label="Daily check-in" title="Daily check-in"><svg><use href="#i-plus"/></svg></button>
           </header>
           <div class="week-strip" id="week-strip" role="tablist" aria-label="This week"></div>
+          <div class="focus-strip" id="focus-strip" hidden></div>
           <div class="today-main">
           <div id="today-alerts" class="stack alert-stack"></div>
           <article class="card agenda-card" id="agenda-card" hidden></article>
@@ -348,14 +349,14 @@
     <dialog id="session-editor-dialog" class="sheet"><form id="session-editor-form"><button class="sheet-close" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><p class="kicker">Edit workout</p><h2 id="editor-heading">Edit workout</h2><p class="muted">Move this session, adjust its workout, or cancel it. Logged sets stay in your history.</p><label>Workout name<input id="editor-title" maxlength="120"></label><div class="form-grid"><label>Date<input id="editor-date" type="date"></label><label>Time budget <span>minutes</span><input id="editor-minutes" type="number" min="10" max="360"></label></div><label>Session note<input id="editor-description" maxlength="500"></label><label>Exercises <span>One per line: Exercise — sets × rep range</span><textarea id="editor-workout" rows="8"></textarea></label><button class="btn btn-ghost full" id="editor-add-exercise" type="button">+ Add an exercise line</button><div class="sheet-actions"><button class="btn btn-danger" id="editor-cancel-session" type="button">Cancel workout</button><button class="btn btn-primary" type="submit">Save changes</button></div></form></dialog>
 
     <script>window.__compassBootState = "loading";</script>
-    <script src="/static/app.js?v=compass-2026-11-30-ui28" onerror="window.__compassBootState='failed: script-error'"></script>
-    <script src="/static/health.js?v=compass-2026-11-30-ui28"></script>
-    <script src="/static/schedule.js?v=compass-2026-11-30-ui28"></script>
-    <script src="/static/assistant.js?v=compass-2026-11-30-ui28"></script>
-    <script src="/static/planner.js?v=compass-2026-11-30-ui28"></script>
-    <script src="/static/calendar.js?v=compass-2026-11-30-ui28"></script>
-    <script src="/static/chat.js?v=compass-2026-11-30-ui28"></script>
-    <script src="/static/places.js?v=compass-2026-11-30-ui28"></script>
+    <script src="/static/app.js?v=compass-2026-11-30-ui29" onerror="window.__compassBootState='failed: script-error'"></script>
+    <script src="/static/health.js?v=compass-2026-11-30-ui29"></script>
+    <script src="/static/schedule.js?v=compass-2026-11-30-ui29"></script>
+    <script src="/static/assistant.js?v=compass-2026-11-30-ui29"></script>
+    <script src="/static/planner.js?v=compass-2026-11-30-ui29"></script>
+    <script src="/static/calendar.js?v=compass-2026-11-30-ui29"></script>
+    <script src="/static/chat.js?v=compass-2026-11-30-ui29"></script>
+    <script src="/static/places.js?v=compass-2026-11-30-ui29"></script>
     <script>
       setTimeout(() => {
         if (window.__compassBootState === "ready" || window.__compassBootState.startsWith("failed:")) return;

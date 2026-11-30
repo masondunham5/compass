@@ -100,11 +100,23 @@ function renderAgenda(agenda, alerts, todayPlan = null, day = null) {
   }
   if (!agenda.has_calendar) return;
   const allDay = agenda.events.filter(event => event.all_day);
-  const timed = agenda.events.filter(event => !event.all_day);
-  const rows = [
-    ...allDay.map(event => ({ sort: -1, html: `<li class="${/exam|midterm|final|quiz|test/i.test(event.title) ? "exam" : ""}"><time>All day</time><div><b>${esc(event.title)}</b>${event.location ? `<small>${esc(event.location)}</small>` : ""}</div></li>` })),
-    ...timed.map(event => ({ sort: new Date(event.start).getTime(), html: `<li class="${event.busy ? "" : "free"}${String(event.feed_kind || "").startsWith("plan") ? " planned" : event.feed_kind === "work" ? " work" : /exam|midterm|final|quiz|test/i.test(event.title) ? " exam" : ""}"><time>${esc(timeOf(event.start))}</time><div><b>${esc(event.title)}</b><small>${esc(timeOf(event.start))}–${esc(timeOf(event.end))}${event.location ? ` · ${esc(event.location)}` : ""}${event.busy ? "" : " · shown as free"}</small></div></li>` })),
-  ].sort((a, b) => a.sort - b.sort);
+  const timed = agenda.events.filter(event => !event.all_day).sort((a, b) => new Date(a.start) - new Date(b.start));
+  const now = Date.now();
+  // Today: finished events fold into one "Earlier today" row, a line marks now, and what's
+  // happening now is tagged. Other days list everything.
+  const past = isToday ? timed.filter(event => new Date(event.end).getTime() <= now) : [];
+  const rest = timed.filter(event => !past.includes(event));
+  const isNow = event => isToday && new Date(event.start).getTime() <= now && new Date(event.end).getTime() > now;
+  const nowAt = isToday ? rest.findIndex(event => new Date(event.start).getTime() > now) : -1;
+  const pastRows = past.map(event => agendaRow(event, "past"));
+  const restRows = rest.map(event => agendaRow(event, isNow(event) ? "now" : ""));
+  if (isToday && (past.length || rest.some(isNow))) {
+    const label = `<li class="now-line" aria-label="Now"><span>Now · ${esc(timeOf(new Date().toISOString()))}</span></li>`;
+    restRows.splice(nowAt === -1 ? restRows.length : nowAt, 0, label);
+  }
+  const allDayRow = allDay.length ? `<li class="allday-row"><time>All day</time><div>${allDay.map(event => `<span class="allday-chip${/exam|midterm|final|quiz|test/i.test(event.title) ? " exam" : ""}">${esc(event.title)}</span>`).join("")}</div></li>` : "";
+  const earlier = past.length ? `<li class="earlier"><button type="button" id="agenda-earlier" aria-expanded="${agendaShowPast}">${agendaShowPast ? "Hide" : "Earlier today"} · ${past.length} event${past.length === 1 ? "" : "s"}<svg><use href="#i-chevron"/></svg></button></li>` : "";
+  const rows = [allDayRow, earlier, ...(agendaShowPast ? pastRows : []), ...restRows].filter(Boolean);
   const planned = agenda.workouts.filter(workout => workout.status === "planned");
   const busyHours = (agenda.busy_minutes / 60).toFixed(1);
   const slot = agenda.best_slot && planned.length
@@ -115,9 +127,33 @@ function renderAgenda(agenda, alerts, todayPlan = null, day = null) {
   const examAlerts = alerts.map(alert => `<div class="alert ${esc(alert.level)}" style="margin-top:10px">${icon("alert")}<div><b>${esc(alert.title)}</b><p>${esc(alert.message)}</p></div></div>`).join("");
   const heading = isToday ? "Today's schedule" : `${asDate(day).toLocaleDateString(undefined, { weekday: "long" })}'s schedule`;
   card.innerHTML = `<div class="agenda-head"><h3>${esc(heading)}</h3><span>${agenda.events.length ? `${busyHours} h busy` : "Nothing on the calendar"}</span></div>
-    ${rows.length ? `<ul class="agenda-list">${rows.map(row => row.html).join("")}</ul>` : `<p class="muted">No classes or events ${isToday ? "today" : "that day"}.</p>`}${slot}${suggestion}${examAlerts}`;
+    ${rows.length ? `<ul class="agenda-list">${rows.join("")}</ul>` : `<p class="muted">No classes or events ${isToday ? "today" : "that day"}.</p>`}${slot}${suggestion}${examAlerts}`;
   const review = $("#review-today-plan");
   if (review) review.onclick = () => selectView("week");
+  const earlierButton = $("#agenda-earlier");
+  if (earlierButton) earlierButton.onclick = () => { agendaShowPast = !agendaShowPast; renderAgenda(agenda, alerts, todayPlan, day); };
+}
+
+let agendaShowPast = false;
+// Keep "now" honest while the app stays open on Today.
+setInterval(() => {
+  if (agendaToday && $("#view-today")?.classList.contains("active") && (!state.selectedDay || state.selectedDay === agendaToday.agenda.date)) {
+    renderAgenda(agendaToday.agenda, agendaToday.alerts, agendaToday.plan);
+  }
+}, 60000);
+
+function agendaDuration(event) {
+  const minutes = Math.round((new Date(event.end) - new Date(event.start)) / 60000);
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`;
+}
+
+/* One schedule row: the start time on the left, then "until 8:00 AM · 1 h · place" (no repeated times). */
+function agendaRow(event, when) {
+  const kind = String(event.feed_kind || "").startsWith("plan") ? "planned" : event.feed_kind === "work" ? "work" : /exam|midterm|final|quiz|test/i.test(event.title) ? "exam" : "";
+  const details = [`until ${timeOf(event.end)}`, agendaDuration(event), event.location, event.busy ? "" : "shown as free"].filter(Boolean).map(esc).join(" · ");
+  const badge = when === "now" ? `<em class="now-badge">Now</em>` : "";
+  return `<li class="${[when, event.busy ? "" : "free", kind].filter(Boolean).join(" ")}"><time>${esc(timeOf(event.start))}</time><div><b>${esc(event.title)}</b>${badge}<small>${details}</small></div></li>`;
 }
 /* Fuel & prep: follows wherever runs actually are (today, tonight for tomorrow, a heads-up). */
 async function renderFuel() {

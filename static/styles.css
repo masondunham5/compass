@@ -30,7 +30,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }  /* no double-tap zoom; pinch still works */
+html { -webkit-text-size-adjust: 100%; touch-action: pan-x pan-y; }  /* app-like: no double-tap or pinch zoom */
 body {
   margin: 0;
   background: var(--bg);
@@ -471,10 +471,10 @@ button.habit { cursor: pointer; }
 .not-today button { border: 0; background: none; color: var(--muted); font-size: .92rem; padding: 6px 8px; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- Assistant: agenda and calendars ---------- */
-.agenda-card { margin-top: 14px; }
-.agenda-card .agenda-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
-.agenda-card h3 { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.agenda-card .agenda-head span { color: var(--faint); font-size: .85rem; }
+/* One header style for every card (schedule, check-in, fuel & prep, …). */
+.agenda-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.agenda-head h3 { margin: 0; font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.agenda-head span { color: var(--faint); font-size: .85rem; text-align: right; }
 .agenda-list { margin: 0; padding: 0; list-style: none; }
 .agenda-list li { display: grid; grid-template-columns: 84px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .95rem; }
 .agenda-list li:first-child { border-top: 0; }
@@ -764,3 +764,36 @@ select.parking-add { width: auto; padding: 6px 10px; font-size: .88rem; }
 @media (pointer: coarse) {
   input:not([type="checkbox"]):not([type="range"]), select, textarea { font-size: max(16px, 1em); }
 }
+
+/* ---------- Today: even spacing, schedule now/next, workout strip ---------- */
+.today-main, .today-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.today-main > :empty, .today-main > [hidden], .today-side > :empty, .today-side > [hidden] { display: none; }
+.today-main .card, .today-side .card, .today-main .card + .card { margin-top: 0; }
+.today-side > .section-title { margin: 14px 0 -4px; }
+.today-side > .section-title:first-child { margin-top: 0; }
+#today-alerts:empty { display: none; }
+
+.agenda-list li.past time, .agenda-list li.past b { color: var(--faint); font-weight: 500; }
+.agenda-list li.now { margin: 0 -10px; padding: 8px 10px; border-radius: 12px; background: var(--accent-soft); border-top-color: transparent; }
+.agenda-list li.now + li { border-top-color: transparent; }
+.now-badge { margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: var(--accent-strong); color: #fff; font-size: .7rem; font-style: normal; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; vertical-align: 2px; }
+.agenda-list li.now-line { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 0; color: var(--red); font-size: .78rem; font-weight: 700; }
+.agenda-list li.now-line::after { content: ""; flex: 1; height: 2px; border-radius: 2px; background: currentColor; opacity: .8; }
+.agenda-list li.now-line + li { border-top: 0; }
+.agenda-list li.earlier { display: block; padding: 0; }
+.agenda-list li.earlier button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 10px 0; border: 0; background: none; color: var(--muted); font-size: .9rem; font-weight: 600; text-align: left; }
+.agenda-list li.earlier svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; transform: rotate(90deg); transition: transform .15s; }
+.agenda-list li.earlier button[aria-expanded="true"] svg { transform: rotate(-90deg); }
+.agenda-list li.allday-row div { display: flex; flex-wrap: wrap; gap: 6px; }
+.allday-chip { padding: 3px 10px; border-radius: 99px; background: var(--surface-2); color: var(--text); font-size: .85rem; font-weight: 600; }
+.allday-chip.exam { color: var(--amber); }
+
+.focus-strip { display: flex; align-items: center; gap: 10px; margin: -6px 0 16px; padding: 10px 10px 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.focus-strip[hidden] { display: none; }
+.focus-strip .focus-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.focus-strip .focus-main svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.focus-strip .focus-main span { min-width: 0; }
+.focus-strip b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.focus-strip small { color: var(--muted); font-size: .85rem; }
+.focus-strip .btn.small { flex: none; }
+@media (min-width: 1100px) { .focus-strip, .focus-strip[hidden] { display: none; } }

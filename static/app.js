@@ -61,6 +61,10 @@ function syncTime(value) {
 }
 function formatPace(seconds) { return Number.isFinite(seconds) && seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")} / mi` : "—"; }
 
+/* No zooming: iOS Safari ignores user-scalable=no, so block its pinch gestures directly. */
+["gesturestart", "gesturechange", "gestureend"].forEach(type => document.addEventListener(type, event => event.preventDefault(), { passive: false }));
+document.addEventListener("touchmove", event => { if (event.touches.length > 1) event.preventDefault(); }, { passive: false });
+
 /* ---------------------------------------------------------------- state + navigation */
 
 const state = {
@@ -84,6 +88,7 @@ function selectView(view) {
   $$(".view").forEach(element => element.classList.toggle("active", element.id === `view-${view}`));
   $$(".tabbar [data-tab]").forEach(button => button.classList.toggle("active", button.dataset.tab === TAB_FOR_VIEW[view]));
   $$(".subnav [data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === view));
+  if (view === "week" && window.openWeekTab) window.openWeekTab();
   if (view === "week" && window.renderWeek) window.renderWeek();
   if (view === "school" && window.renderSchool) window.renderSchool().catch(error => { $("#school-status").textContent = error.message; });
   if (view === "work" && window.renderWork) window.renderWork();
@@ -159,6 +164,7 @@ function renderToday() {
 
   const selectedDay = t.week.find(day => day.date === state.selectedDay);
   if (state.selectedDay === t.today) renderTodayCard(t); else renderDayCard(selectedDay, t.today);
+  renderFocusStrip(t, selectedDay);
 
   renderStatStrip(t);
 
@@ -168,6 +174,28 @@ function renderToday() {
     const miles = next.kind === "run" ? runMiles(next) : null;
     $("#up-next").innerHTML = `<span>Up next · ${esc(fmtDow(next.date))}</span><b>${esc(cleanTitle(next.title))}${miles ? ` · ${miles} mi` : ""} · ${next.minutes} min</b>`;
   }
+}
+
+/* Phones: the day's workout as one slim row under the week strip, so it isn't buried below a
+   long schedule. Tapping it jumps to the training card; Start opens the workout. */
+function renderFocusStrip(t, selectedDay) {
+  const strip = $("#focus-strip");
+  if (!strip) return;
+  const isToday = state.selectedDay === t.today;
+  const session = isToday ? t.focus : (selectedDay?.sessions || []).find(s => s.status !== "skipped") || null;
+  if (!session) { strip.hidden = true; strip.innerHTML = ""; return; }
+  const done = session.status === "completed";
+  const shortened = isToday && Boolean(session.adjusted_sets || session.adjusted_minutes) && !state.fullSession;
+  const minutes = shortened && session.adjusted_minutes ? session.adjusted_minutes : session.minutes;
+  const miles = session.kind === "run" ? runMiles(session) : null;
+  const meta = done ? "Done" : [miles ? `${miles} mi` : "", `${minutes} min`].filter(Boolean).join(" · ");
+  const canStart = isToday && !done && $("#start-focus");
+  strip.hidden = false;
+  strip.innerHTML = `<button type="button" class="focus-main" id="focus-jump">${icon(done ? "check" : "train")}<span><b>${esc(cleanTitle(session.title))}</b><small>${esc(meta)}</small></span></button>`
+    + (canStart ? `<button type="button" class="btn btn-primary small" id="focus-start">${session.kind === "run" ? "Start run" : "Start"}</button>` : "");
+  $("#focus-jump").onclick = () => $("#today-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  const start = $("#focus-start");
+  if (start) start.onclick = () => $("#start-focus")?.click();
 }
 
 function linesHtml(lines, changed = false) {

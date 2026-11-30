@@ -42,6 +42,24 @@ async function renderCalendar(start) {
 }
 window.renderCalendar = renderCalendar;
 
+/* Opening the Week tab: phones get today's Day view scrolled to the current time
+   (a 7-column week is too cramped there); desktops keep whichever view was used last. */
+const isPhoneLayout = () => window.matchMedia("(max-width: 1099px)").matches;
+window.openWeekTab = () => {
+  if (isPhoneLayout() && cal.mode === "week") cal.mode = "day";  // not saved: Week stays one tap away
+  cal.day = state.today?.today || cal.day;
+  cal.scrollToNow = true;
+};
+
+function scrollGridToNow() {
+  if (!cal.scrollToNow) return;
+  cal.scrollToNow = false;
+  const line = $("#cal-grid .cal-now");
+  if (cal.mode !== "day" || !line || !isPhoneLayout()) return;
+  const top = line.getBoundingClientRect().top + window.scrollY - 140;  // about an hour of context above "now"
+  window.scrollTo({ top: Math.max(0, top) });
+}
+
 function setMode(mode) {
   cal.mode = mode;
   try { localStorage.setItem("compass.calMode", mode); } catch { /* storage blocked */ }
@@ -140,6 +158,7 @@ function drawGrid() {
     const minutes = firstHour * 60 + Math.round((event.offsetY / HOUR_PX) * 60 / 15) * 15;
     openAddSheet({ date: column.dataset.col, start: Math.min(minutes, 23 * 60), end: Math.min(minutes + 60, 24 * 60 - 1) });
   });
+  scrollGridToNow();
 }
 
 function chip(item) {
