@@ -43,15 +43,17 @@ from readiness import CheckIn, deterministic_training_recommendation, health_rec
 
 
 async def _refresh_calendars_forever() -> None:
-    """Every 30 min: refresh calendar links that are 3+ hours old, then auto-plan today and tomorrow
-    and sync with Outlook (or just sync, when auto-plan is off)."""
+    """Every 30 min: refresh calendar links that are 3+ hours old, sync Garmin when due (`garmin_auto`),
+    then auto-plan today and tomorrow and sync with Outlook (or just sync, when auto-plan is off)."""
     import asyncio
 
+    import garmin_auto
     from assistant import autoplan, calendars, outlook
 
     def refresh() -> None:
         with connection() as db:
             calendars.sync_stale(db)
+        garmin_auto.run_if_due()  # before planning, so finished runs are already marked done
         result = autoplan.run_quietly()
         if not result or not result.get("ran"):
             outlook.sync_quietly()

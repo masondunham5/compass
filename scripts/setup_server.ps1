@@ -17,7 +17,7 @@ What it does (safe to run again; it never overwrites an existing database):
   3. Makes the School To Do sync token and prints it.
   4. Registers "Compass - Server" to start at boot, whether or not anyone is signed in, and restart if it stops.
   5. Registers a daily database backup into -BackupFolder (e.g. your Google Drive folder), if given.
-  6. Registers the Garmin daily sync if .env (your Garmin key) is here.
+  6. Registers a nightly Garmin sync as a backup if .env (your Garmin key) is here (the server also syncs through the day).
   7. Publishes Compass to your tailnet with HTTPS (tailscale serve) and prints the address.
 Compass itself only listens on 127.0.0.1; Tailscale is the only way in.
 #>
@@ -117,7 +117,7 @@ if (Test-Path -LiteralPath (Join-Path $projectRoot ".env")) {
     Write-Step "Garmin daily sync"
     & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "register_garmin_sync_task.ps1")
 } else {
-    Write-Host "`nNo .env here, so Garmin sync isn't scheduled. Copy your .env over and run scripts\register_garmin_sync_task.ps1 to add it." -ForegroundColor Yellow
+    Write-Host "`nNo .env here, so Garmin won't sync. Copy your .env into this folder, then restart the Compass - Server task; it syncs Garmin by itself through the day." -ForegroundColor Yellow
 }
 
 # 7. Tailscale (HTTPS, your devices only) ----------------------------------------------------
