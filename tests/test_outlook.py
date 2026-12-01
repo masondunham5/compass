@@ -111,7 +111,7 @@ def test_sync_writes_into_the_main_calendar_then_updates_and_deletes(db):
     assert graph.calendars == {}  # no separate calendar any more
     subjects = sorted(e["subject"] for e in graph.events.values())
     assert subjects == ["Study: CSE 231: Project 07", "Workout: Legs"]
-    assert all(e["calendar"] == "main" and e["categories"] == ["Compass"] and e["start"]["timeZone"] == "UTC" for e in graph.events.values())
+    assert all(e["calendar"] == "main" and e["categories"][-1] == "Compass" and e["start"]["timeZone"] == "UTC" for e in graph.events.values())
 
     assert outlook.sync(db, transport=graph) == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 2, "read": 0, "moved_in_outlook": 0, "removed_in_outlook": 0}
     db.execute("UPDATE plan_blocks SET start = ?, end = ? WHERE id = 'b1'", (11 * 60, 12 * 60))
@@ -273,3 +273,31 @@ def test_routine_events_are_named_plainly(db):
     add_block(db, "r1", 1, 12 * 60, 12 * 60 + 30, kind="routine", title="Lunch")
     outlook.sync(db, transport=graph)
     assert [e["subject"] for e in graph.events.values()] == ["Lunch"]
+
+
+def test_each_kind_gets_its_own_category_and_old_events_pick_them_up(db):
+    graph = FakeGraph()
+    add_block(db, "s", 1, 9 * 60, 10 * 60)
+    add_block(db, "w", 1, 17 * 60, 18 * 60, kind="workout", title="Legs")
+    add_block(db, "t", 2, 9 * 60, 10 * 60, kind="task", title="Email advisor")
+    add_block(db, "j", 2, 11 * 60, 12 * 60, kind="routine", title="Apply to jobs")
+    add_block(db, "l", 2, 12 * 60, 12 * 60 + 30, kind="routine", title="Lunch")
+    outlook.sync(db, transport=graph)
+    cats = {e["subject"]: e["categories"] for e in graph.events.values()}
+    assert cats == {"Study: CSE 231: Project 07": ["School", "Compass"], "Workout: Legs": ["Workout", "Compass"],
+                    "To-do: Email advisor": ["To-do", "Compass"], "Apply to jobs": ["Job Search", "Compass"], "Lunch": ["Routine", "Compass"]}
+
+    # Events written before categories existed: their saved fingerprint has no categories. The next
+    # sync still adopts a move you made in Outlook, then updates the event with its category.
+    for row in db.execute("SELECT * FROM plan_blocks").fetchall():
+        old = outlook._fingerprint(outlook.event_for(dict(row)), categories=False)
+        db.execute("UPDATE outlook_links SET fingerprint = ? WHERE block_id = ?", (old, row["id"]))
+    for event in graph.events.values():
+        event["categories"] = ["Compass"]
+    moved = next(e for e in graph.events.values() if e["subject"] == "Lunch")
+    moved["start"] = {"dateTime": outlook._utc((TODAY + timedelta(days=2)).isoformat(), 13 * 60), "timeZone": "UTC"}
+    moved["end"] = {"dateTime": outlook._utc((TODAY + timedelta(days=2)).isoformat(), 13 * 60 + 30), "timeZone": "UTC"}
+    result = outlook.sync(db, transport=graph)
+    assert result["moved_in_outlook"] == 1 and result["updated"] == 5
+    assert db.execute("SELECT start FROM plan_blocks WHERE id = 'l'").fetchone()[0] == 13 * 60
+    assert all(len(e["categories"]) == 2 for e in graph.events.values())

@@ -22,6 +22,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 import threading
@@ -44,6 +45,16 @@ MOVABLE_MAX = 4 * 60       # personal events longer than this aren't suggested f
 WINDOW_BACK, WINDOW_AHEAD = 1, 21
 READ_AHEAD = 60  # days of your Outlook calendar cached as busy time
 KIND_LABEL = {"study": "Study", "review": "Review", "workout": "Workout", "task": "To-do", "routine": ""}  # routines: just the name
+# A second Outlook category per kind, so each kind gets its own color (you color them once in Outlook,
+# matching the school calendar). It goes first: Outlook colors an event by its first category.
+KIND_CATEGORY = {"study": "School", "review": "School", "workout": "Workout", "task": "To-do"}
+JOB_WORDS = re.compile(r"\b(apply|applications?|jobs?|linkedin|network(ing)?|resume|cover letter|interview|recruit\w*|career|coffee chat|internship)\b", re.I)
+
+
+def category_for(block: dict[str, Any]) -> str:
+    if block["kind"] == "routine":
+        return "Job Search" if JOB_WORDS.search(block.get("title") or "") else "Routine"
+    return KIND_CATEGORY.get(block["kind"], "Routine")
 
 
 class OutlookError(RuntimeError):
@@ -255,7 +266,7 @@ def event_for(block: dict[str, Any]) -> dict[str, Any]:
         "start": {"dateTime": _utc(block["block_date"], block["start"]), "timeZone": "UTC"},
         "end": {"dateTime": _utc(block["block_date"], block["end"]), "timeZone": "UTC"},
         "body": {"contentType": "text", "content": PLAN_NOTE},
-        "showAs": "busy", "isReminderOn": True, "reminderMinutesBeforeStart": 10, "categories": [CATEGORY],
+        "showAs": "busy", "isReminderOn": True, "reminderMinutesBeforeStart": 10, "categories": [category_for(block), CATEGORY],
     }
 
 
@@ -275,8 +286,10 @@ def event_for_mine(occurrence: dict[str, Any]) -> dict[str, Any]:
             "categories": [CATEGORY], **extra}
 
 
-def _fingerprint(event: dict[str, Any]) -> str:
+def _fingerprint(event: dict[str, Any], categories: bool = True) -> str:
     keys = [event["subject"], event["start"], event["end"], event.get("showAs"), event.get("location"), event.get("isAllDay"), event["body"]["content"], TARGET]
+    if categories:  # (fingerprints saved before categories existed had none; see adopt_outlook_edits)
+        keys.append(event.get("categories"))
     return hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -416,7 +429,8 @@ def adopt_outlook_edits(db: sqlite3.Connection, items: list[dict[str, Any]], lin
         if not row or row["outcome"] or not (today.isoformat() <= row["block_date"] <= last_day):
             continue
         block = dict(row)
-        if _fingerprint(event_for(block)) != link["fingerprint"]:
+        mine = event_for(block)
+        if link["fingerprint"] not in (_fingerprint(mine), _fingerprint(mine, categories=False)):
             continue  # Compass changed it since the last sync; its version wins this once
         item = by_id.get(link["event_id"])
         if item is None or item.get("isCancelled"):
