@@ -299,3 +299,12 @@ def test_long_run_can_be_any_day():
     long_runs = [r for w in plan["weeks"] for r in w["runs"] if r["type"] in ("long", "progression")]
     assert long_runs and all(date.fromisoformat(r["date"]).weekday() == 2 for r in long_runs)
     assert plan["summary"]["long_run_day"] == "Wed"
+
+
+def test_turning_travel_off_stops_travel_time(db, campus):
+    import features
+    feed_event(db, "CSE 231", TOMORROW, at(10), at(10, 50), "Bessey Hall 108")
+    assert features.on(db, "travel")  # you already use it (travel times saved), so it starts on
+    assert places.day_travel(db, TOMORROW, availability.fixed_events(db, TOMORROW))["strips"]
+    features.set_many(db, {"travel": False})
+    assert places.day_travel(db, TOMORROW, availability.fixed_events(db, TOMORROW)) == {"strips": [], "warnings": []}

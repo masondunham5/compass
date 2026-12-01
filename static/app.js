@@ -15,7 +15,28 @@ window.addEventListener("unhandledrejection", event => reportStartupIssue(`Reque
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 
+/* Instant open: every GET answer is kept in localStorage, and the first paint uses those copies
+   (apiFromCache) while fresh data loads. Anything missing from the cache makes the quick paint
+   give up, and the normal load runs as before. */
+const API_CACHE = "compass.api:";
+let apiFromCache = false;
+function apiCacheRead(path) {
+  try { const raw = localStorage.getItem(API_CACHE + path); return raw ? JSON.parse(raw) : undefined; } catch { return undefined; }
+}
+function apiCacheWrite(path, data) {
+  try {
+    const raw = JSON.stringify(data);
+    if (raw.length < 400000) localStorage.setItem(API_CACHE + path, raw);
+  } catch { /* full or blocked: the cache is only a speed-up */ }
+}
+
 async function api(path, options = {}) {
+  const isGet = !options.method || options.method.toUpperCase() === "GET";
+  if (isGet && apiFromCache) {
+    const cached = apiCacheRead(path);
+    if (cached !== undefined) return cached;
+    throw new Error("Not cached yet");
+  }
   const headers = options.body instanceof FormData ? {} : { "Content-Type": "application/json" };
   const response = await fetch(path, { headers, ...options });
   if (!response.ok) {
@@ -28,7 +49,9 @@ async function api(path, options = {}) {
     } catch { /* not JSON */ }
     throw new Error(message);
   }
-  return response.json();
+  const data = await response.json();
+  if (isGet && path.startsWith("/api/")) apiCacheWrite(path, data);
+  return data;
 }
 const quietly = promise => promise.catch(() => null);
 
@@ -116,8 +139,10 @@ async function load() {
     quietly(api("/api/insights")),
     quietly(api("/api/plans")),
     quietly(api("/api/races")),
-  ]).then(([today, dashboard, health, syncHistory, overview, history, activities, progress, insights, plans, races]) => {
+    quietly(api("/api/features")),
+  ]).then(([today, dashboard, health, syncHistory, overview, history, activities, progress, insights, plans, races, features]) => {
     state.races = races;
+    if (features) applyFeatures(features.features);
     return [today, dashboard, health, syncHistory, overview, history, activities, progress, insights, plans];
   });
   Object.assign(state, { today, dashboard, health, syncHistory, overview, history, activities, progress, insights, plans });
@@ -130,7 +155,40 @@ async function load() {
   renderSettings();
   if (window.renderHealthHub) window.renderHealthHub().catch(error => console.warn("Health sections failed to load", error));
   if (window.renderAssistant) window.renderAssistant().catch(error => console.warn("Calendar sections failed to load", error));
+  state.loadedAt = Date.now();
 }
+
+/* Settings → Features: hide sections you don't use. Each one is marked data-feature="<key>"
+   in index.html; body.hide-<key> hides them (styles.css). */
+function applyFeatures(list) {
+  state.features = list;
+  list.forEach(feature => document.body.classList.toggle(`hide-${feature.key}`, !feature.on));
+  const box = $("#features-body");
+  if (!box) return;
+  box.innerHTML = list.map(feature => `<label class="toggle-row"><input type="checkbox" data-feature-toggle="${esc(feature.key)}" ${feature.on ? "checked" : ""}>
+      <span><b>${esc(feature.label)}</b><small>${esc(feature.hint)}</small></span></label>`).join("");
+  box.querySelectorAll("[data-feature-toggle]").forEach(input => input.onchange = async () => {
+    try {
+      const result = await api("/api/features", { method: "PUT", body: JSON.stringify({ [input.dataset.featureToggle]: input.checked }) });
+      applyFeatures(result.features);
+      if (input.dataset.featureToggle === "travel" && window.renderWeek) window.renderWeek();
+    } catch (error) { input.checked = !input.checked; alert(error.message); }
+  });
+}
+
+/* Keep what's on screen current: refresh when Compass comes back on screen (after 20 s away) and
+   every 5 minutes while it's open, unless you're typing or a sheet is open. */
+function refreshIfIdle(minAgeMs) {
+  if (document.hidden || Date.now() - (state.loadedAt || 0) < minAgeMs) return;
+  const busy = document.querySelector("dialog[open]") || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)
+    || $("#view-workout")?.classList.contains("active");
+  if (busy) return;
+  load().then(() => {
+    if ($("#view-week")?.classList.contains("active") && window.renderWeek) window.renderWeek();
+  }).catch(() => { /* offline: keep showing what we have */ });
+}
+document.addEventListener("visibilitychange", () => refreshIfIdle(20000));
+setInterval(() => refreshIfIdle(5 * 60 * 1000), 60 * 1000);
 
 function planKicker(plan) {
   if (!plan) return "No active training block";
@@ -1235,10 +1293,26 @@ document.addEventListener("keydown", event => {
 window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); installPrompt = event; $("#install-app").hidden = false; });
 $("#install-app").onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $("#install-app").hidden = true; };
 // Offline support is optional; some browsers refuse service workers on plain http.
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/static/service-worker.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/service-worker.js").catch(() => {});
+  // The old worker lived under /static/ and only covered that folder; retire it.
+  navigator.serviceWorker.getRegistrations?.().then(list => list.filter(r => r.scope.endsWith("/static/")).forEach(r => r.unregister())).catch(() => {});
+}
 
 window.__compassBootState = "ready";
-load().catch(error => {
-  $("#today-title").textContent = "Can't reach Compass";
-  $("#today-card").innerHTML = `<div class="empty-day"><p class="muted">${esc(error.message || "The server did not respond.")} Check that the app is running on this computer.</p></div>`;
-});
+// Once every script has run: paint the last-known screens right away from saved copies. That pass
+// never waits on the network, so it finishes (in microtasks) before the timer starts the real load.
+function bootCompass() {
+  apiFromCache = true;
+  load().catch(() => {});
+  setTimeout(() => {
+    apiFromCache = false;
+    load().catch(error => {
+      if (state.today) return;  // showing the saved copy; the next refresh tries again
+      $("#today-title").textContent = "Can't reach Compass";
+      $("#today-card").innerHTML = `<div class="empty-day"><p class="muted">${esc(error.message || "The server did not respond.")} Check that the app is running on this computer.</p></div>`;
+    });
+  }, 0);
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootCompass);
+else bootCompass();

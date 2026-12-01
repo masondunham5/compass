@@ -667,14 +667,19 @@ input[type="range"] { accent-color: var(--accent); }
    check-in and plan above the calendar, as before. */
 #view-week.active { display: flex; flex-direction: column; }
 .week-main, .week-side { display: contents; }
-.week-main > .cal-toolbar { order: 1; }
-.week-main > #cal-strip { order: 2; }
-.week-side > #checkin-week { order: 3; }
-.week-side > #plan-summary { order: 4; }
-.week-main > #cal-grid { order: 5; }
-.week-main > #cal-legend { order: 6; }
-.week-main > #week-days { order: 7; }
-.week-side > * { order: 8; }
+.week-side > #checkin-week { order: 1; }
+.week-side > #plan-summary { order: 2; }
+.week-side > * { order: 3; }               /* to-dos: what Compass needs from you */
+.week-main > .cal-toolbar { order: 4; }
+.week-main > #cal-strip { order: 5; }
+.week-main > #cal-grid { order: 6; }
+.week-main > #cal-legend { order: 7; }
+.week-main > #week-days { order: 8; }
+.week-side > #week-push { order: 9; }
+@media (max-width: 1099px) {
+  .week-main > .cal-toolbar { margin-top: 18px; }
+  .cal-scroll { max-height: min(62vh, 560px); overflow-y: auto; overscroll-behavior: contain; border-radius: 10px; }
+}
 .week-side > .todo-head + .faint { margin: 6px 0 10px; }
 
 /* ---------- Desktop: side navigation, wide content ---------- */
@@ -808,3 +813,17 @@ select.parking-add { width: auto; padding: 6px 10px; font-size: .88rem; }
 .routine-form { display: grid; gap: 10px; margin-top: 14px; }
 .day-chips { display: flex; gap: 6px; }
 .day-chips .chip { width: 38px; padding: 7px 0; text-align: center; }
+
+/* ---------- Settings → Features: hidden sections ---------- */
+.hide-habits [data-feature="habits"], .hide-goals [data-feature="goals"], .hide-races [data-feature="races"],
+.hide-body [data-feature="body"], .hide-pain [data-feature="pain"], .hide-records [data-feature="records"],
+.hide-travel [data-feature="travel"] { display: none !important; }
+.cal-actions { display: flex; gap: 8px; align-items: center; }
+.cal-actions .btn { text-decoration: none; white-space: nowrap; padding: 0 14px; }
+.plan-more > summary { cursor: pointer; margin-top: 6px; color: var(--muted); font-size: .88rem; font-weight: 600; }
+.advanced-settings { margin-top: 14px; }
+.advanced-settings > summary { cursor: pointer; padding: 12px 4px; color: var(--muted); font-weight: 650; list-style: none; }
+.advanced-settings > summary::-webkit-details-marker { display: none; }
+.advanced-settings > summary::before { content: "▸ "; }
+.advanced-settings[open] > summary::before { content: "▾ "; }
+.advanced-settings > .card + .card { margin-top: 14px; }

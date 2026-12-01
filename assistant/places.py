@@ -396,12 +396,18 @@ def _minute(iso: str, day: date) -> int:
     return moment.hour * 60 + moment.minute
 
 
+def travel_on(db) -> bool:
+    import features
+    return features.on(db, "travel")
+
+
 def day_travel(db, day: date, events: list[dict[str, Any]], places: list[dict[str, Any]] | None = None,
                table: dict | None = None) -> dict[str, Any]:
-    """Travel strips and warnings for one day's fixed events (starting and ending at Home)."""
+    """Travel strips and warnings for one day's fixed events (starting and ending at Home).
+    Nothing when the "travel" feature is off (Settings -> Features)."""
     places = list_places(db) if places is None else places
     start_home = home_on(places, term_on(db, day))
-    if not places:
+    if not places or not travel_on(db):
         return {"strips": [], "warnings": []}
     table = travel_table(db) if table is None else table
     timed = sorted((e for e in events if not e.get("all_day") and e.get("busy", True)), key=lambda e: e["start"])
@@ -444,7 +450,7 @@ def day_travel(db, day: date, events: list[dict[str, Any]], places: list[dict[st
 
 def workout_padding(db, kind: str, day: date, places: list[dict[str, Any]] | None = None, table: dict | None = None) -> int:
     """Travel minutes on each side of a strength workout when you lift away from that day's home."""
-    if kind != "strength":
+    if kind != "strength" or not travel_on(db):
         return 0
     term = term_on(db, day)
     lift = lift_place(db, term)

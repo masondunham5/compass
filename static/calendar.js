@@ -1,4 +1,4 @@
-/* Calendar: Day / Week time grids inside the Week tab, your own events, and to-dos.
+/* Calendar: Day / Week time grids inside the Plan tab, your own events, and to-dos.
    Everything comes from GET /api/assistant/calendar (school + Outlook + your events + work +
    plan blocks + draft suggestions + workouts). Uses app.js / planner.js helpers. */
 
@@ -42,7 +42,7 @@ async function renderCalendar(start) {
 }
 window.renderCalendar = renderCalendar;
 
-/* Opening the Week tab: phones get today's Day view scrolled to the current time
+/* Opening the Plan tab: phones get today's Day view scrolled to the current time
    (a 7-column week is too cramped there); desktops keep whichever view was used last. */
 const isPhoneLayout = () => window.matchMedia("(max-width: 1099px)").matches;
 window.openWeekTab = () => {
@@ -51,13 +51,16 @@ window.openWeekTab = () => {
   cal.scrollToNow = true;
 };
 
-function scrollGridToNow() {
-  if (!cal.scrollToNow) return;
+/* On phones the time grid scrolls inside its own box (.cal-scroll), so the check-in and to-dos
+   above it stay in view; opening the tab scrolls that box to now. */
+function scrollGridToNow(previous = null) {
+  const box = $("#cal-grid .cal-scroll");
+  if (!box) return;
+  if (!cal.scrollToNow) { if (previous !== null) box.scrollTop = previous; return; }
   cal.scrollToNow = false;
   const line = $("#cal-grid .cal-now");
-  if (cal.mode !== "day" || !line || !isPhoneLayout()) return;
-  const top = line.getBoundingClientRect().top + window.scrollY - 140;  // about an hour of context above "now"
-  window.scrollTo({ top: Math.max(0, top) });
+  if (cal.mode !== "day" || !line) return;
+  box.scrollTop = Math.max(0, parseFloat(line.style.top) - HOUR_PX);  // an hour of context above "now"
 }
 
 function setMode(mode) {
@@ -84,7 +87,8 @@ function renderPlanStrip(data) {
       <div class="plan-top"><div><b>${drafts.length ? `${drafts.length} suggested block${drafts.length === 1 ? "" : "s"}` : "Plan"}</b>
         <small>Dashed blocks are suggestions: tap one to accept it, or accept them all.${moves ? ` Includes ${moves} suggested move${moves === 1 ? "" : "s"} of your Outlook events to make room before a deadline.` : ""}</small></div>
         ${drafts.length ? `<button class="btn btn-primary small" type="button" id="cal-accept-all">Accept all</button>` : ""}</div>
-      ${warnings.length ? `<ul class="plan-warnings">${warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</article>`;
+      ${warnings.length ? `<ul class="plan-warnings">${warnings.slice(0, 2).map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+      ${warnings.length > 2 ? `<details class="plan-more"><summary>${warnings.length - 2} more note${warnings.length - 2 === 1 ? "" : "s"}</summary><ul class="plan-warnings">${warnings.slice(2).map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}</article>`;
   const all = $("#cal-accept-all");
   if (all) all.onclick = () => acceptBlocks(drafts.map(item => item.block), all);
 }
@@ -148,8 +152,9 @@ function drawGrid() {
     const nowLine = day.date === today && nowMin >= firstHour * 60 && nowMin <= lastHour * 60 ? `<i class="cal-now" style="top:${(nowMin - firstHour * 60) * HOUR_PX / 60}px"></i>` : "";
     return `<div class="cal-col${day.date === today ? " is-today" : ""}" data-col="${day.date}">${blocks}${nowLine}</div>`;
   }).join("");
+  const previousScroll = $("#cal-grid .cal-scroll")?.scrollTop ?? null;
   $("#cal-grid").innerHTML = `<div class="cal ${isWeek ? "is-week" : "is-day"}" style="--cols:${days.length}">${head}${allDayRow}
-    <div class="cal-body" style="height:${hours * HOUR_PX}px;--hour:${HOUR_PX}px"><div class="cal-times">${times}</div><div class="cal-cols">${columns}</div></div></div>`;
+    <div class="cal-scroll"><div class="cal-body" style="height:${hours * HOUR_PX}px;--hour:${HOUR_PX}px"><div class="cal-times">${times}</div><div class="cal-cols">${columns}</div></div></div></div>`;
 
   $$("#cal-grid [data-pick-day]").forEach(button => button.onclick = () => { cal.day = button.dataset.pickDay; setMode("day"); });
   $$("#cal-grid [data-item]").forEach(button => button.onclick = event => { event.stopPropagation(); openItem(button.dataset.date, button.dataset.item); });
@@ -158,7 +163,7 @@ function drawGrid() {
     const minutes = firstHour * 60 + Math.round((event.offsetY / HOUR_PX) * 60 / 15) * 15;
     openAddSheet({ date: column.dataset.col, start: Math.min(minutes, 23 * 60), end: Math.min(minutes + 60, 24 * 60 - 1) });
   });
-  scrollGridToNow();
+  scrollGridToNow(previousScroll);
 }
 
 function chip(item) {

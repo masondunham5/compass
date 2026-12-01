@@ -7,7 +7,7 @@
     <link rel="manifest" href="/static/manifest.webmanifest?v=2">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg?v=2">
     <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-11-30-ui30">
+    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-11-30-ui31">
     <title>Compass</title>
   </head>
   <body>
@@ -57,8 +57,8 @@
           <p class="caption" id="today-stats-caption" hidden></p>
           <button class="card stat-strip" id="today-stats" type="button" aria-label="Open recovery details"></button>
           <p class="up-next" id="up-next" hidden></p>
-          <h2 class="section-title">Daily habits</h2>
-          <article class="card list-card" id="habit-list"></article>
+          <h2 class="section-title" data-feature="habits">Daily habits</h2>
+          <article class="card list-card" id="habit-list" data-feature="habits"></article>
           </div>
         </section>
 
@@ -77,10 +77,10 @@
           <article class="card load-card" id="load-card"><p class="muted">Loading…</p></article>
           <h2 class="section-title">Sleep coach</h2>
           <article class="card sleep-coach" id="sleep-coach"></article>
-          <h2 class="section-title">Body &amp; nutrition</h2>
-          <article class="card" id="body-card"></article>
-          <div class="section-head"><h2 class="section-title">Pain &amp; injuries</h2><button class="btn btn-ghost small" id="log-pain" type="button">Log pain</button></div>
-          <article class="card list-card" id="pain-list"></article>
+          <h2 class="section-title" data-feature="body">Body &amp; nutrition</h2>
+          <article class="card" id="body-card" data-feature="body"></article>
+          <div class="section-head" data-feature="pain"><h2 class="section-title">Pain &amp; injuries</h2><button class="btn btn-ghost small" id="log-pain" type="button">Log pain</button></div>
+          <article class="card list-card" id="pain-list" data-feature="pain"></article>
           <button class="btn btn-ghost full records-link" type="button" data-view="records">Health records · blood pressure, labs, meds</button>
           <h2 class="section-title">Readiness</h2>
           <article class="card readiness-card">
@@ -107,8 +107,8 @@
           <header class="page-head"><div><p class="kicker" id="train-kicker">&nbsp;</p><h1 id="train-title">Train</h1></div></header>
           <article class="card block-card" id="block-card"></article>
           <button class="btn btn-primary full new-workout-btn" id="new-workout" type="button"><svg><use href="#i-plus"/></svg>New workout</button>
-          <div class="section-head"><h2 class="section-title">Races</h2><button class="btn btn-ghost small" id="plan-race" type="button">Plan a race</button></div>
-          <div id="race-list" class="stack"></div>
+          <div class="section-head" data-feature="races"><h2 class="section-title">Races</h2><button class="btn btn-ghost small" id="plan-race" type="button">Plan a race</button></div>
+          <div id="race-list" class="stack" data-feature="races"></div>
           <div class="segmented" role="tablist" aria-label="Training lists"><button type="button" class="active" data-train-tab="plan">Upcoming</button><button type="button" data-train-tab="history">History</button></div>
           <div id="train-plan" class="stack"></div>
           <div id="train-history" class="stack" hidden></div>
@@ -124,8 +124,8 @@
             <button class="icon-btn" type="button" data-view="settings" aria-label="Settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
           </header>
           <div class="card stat-strip static" id="progress-stats"></div>
-          <div class="section-head"><h2 class="section-title">Goals</h2><button class="btn btn-ghost small" id="add-goal" type="button">Add goal</button></div>
-          <div id="goal-list" class="stack"></div>
+          <div class="section-head" data-feature="goals"><h2 class="section-title">Goals</h2><button class="btn btn-ghost small" id="add-goal" type="button">Add goal</button></div>
+          <div id="goal-list" class="stack" data-feature="goals"></div>
           <h2 class="section-title">What affects you</h2>
           <article class="card" id="insight-list"></article>
           <div class="section-head"><h2 class="section-title">Long-term trends</h2><div class="segmented small" role="group" aria-label="Trend range"><button type="button" data-trend-days="90">3 mo</button><button type="button" class="active" data-trend-days="180">6 mo</button><button type="button" data-trend-days="365">1 yr</button></div></div>
@@ -141,13 +141,13 @@
         <!-- WEEK -->
         <section id="view-week" class="view" aria-labelledby="week-title">
           <header class="page-head">
-            <div><p class="kicker" id="week-kicker">&nbsp;</p><h1 id="week-title">Week</h1></div>
+            <div><p class="kicker" id="week-kicker">&nbsp;</p><h1 id="week-title">Plan</h1></div>
             <div class="week-nav"><button type="button" class="icon-btn small" id="week-prev" aria-label="Previous week"><svg><use href="#i-back"/></svg></button><button type="button" class="icon-btn small" id="week-next" aria-label="Next week"><svg><use href="#i-chevron"/></svg></button></div>
           </header>
           <div class="week-main">
           <div class="cal-toolbar">
             <div class="segmented small" id="cal-mode" role="tablist" aria-label="Calendar view"><button type="button" data-mode="day">Day</button><button type="button" data-mode="week">Week</button><button type="button" data-mode="list">List</button></div>
-            <button class="btn btn-primary small" type="button" id="cal-add">+ Add</button>
+            <div class="cal-actions"><a class="btn btn-ghost small" id="open-outlook" href="https://outlook.live.com/calendar/" target="_blank" rel="noopener">Outlook</a><button class="btn btn-primary small" type="button" id="cal-add">+ Add</button></div>
           </div>
           <div id="cal-strip" class="cal-strip" hidden></div>
           <div id="cal-grid" hidden></div>
@@ -171,7 +171,7 @@
             <button type="button" class="row-item" data-view="school"><div class="grow"><b>School</b><small id="more-school-note">Assignments and deadlines from School To Do</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="work"><div class="grow"><b>Work schedule</b><small>Shifts during school terms and breaks</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="settings"><div class="grow"><b>Calendars</b><small>School and personal calendar links</small></div><svg><use href="#i-chevron"/></svg></button>
-            <button type="button" class="row-item" data-view="records"><div class="grow"><b>Health records</b><small>Blood pressure, labs, medications, supplements, visits</small></div><svg><use href="#i-chevron"/></svg></button>
+            <button type="button" class="row-item" data-view="records" data-feature="records"><div class="grow"><b>Health records</b><small>Blood pressure, labs, medications, supplements, visits</small></div><svg><use href="#i-chevron"/></svg></button>
             <a class="row-item" href="/api/health/report/monthly" target="_blank" rel="noopener"><div class="grow"><b>Monthly report</b><small>Printable summary of this month</small></div><svg><use href="#i-chevron"/></svg></a>
             <a class="row-item" href="/api/health/report/doctor" target="_blank" rel="noopener"><div class="grow"><b>Doctor summary</b><small>One page for appointments</small></div><svg><use href="#i-chevron"/></svg></a>
             <button type="button" class="row-item" data-view="settings"><div class="grow"><b>Settings</b><small>Garmin, bodyweight, reminders, install</small></div><svg><use href="#i-chevron"/></svg></button>
@@ -226,16 +226,10 @@
             <p>Compass builds your days: routines, workouts, schoolwork and to-dos, fitted around classes, work and travel, with breathing room between blocks and a free hour every evening.</p>
             <div id="routines-body"></div>
           </article>
-          <article class="card prose-card">
-            <h3>Garmin Personal API</h3>
-            <p id="garmin-settings-status" class="muted">Checking Garmin status…</p>
-            <p>Copy <code>.env.example</code> to <code>.env</code> on this computer, paste your key after <code>GARMIN_PERSONAL_API_KEY=</code>, add its expiration date, then sync. The key never appears in this page, the database, or GitHub.</p>
-          </article>
-          <article class="card prose-card">
-            <h3>Bodyweight</h3>
-            <p>Used for pull-ups and dips, so their estimated 1RM counts you plus any added weight. A weight from a daily check-in takes priority.</p>
-            <form id="settings-form" class="inline-form"><input id="settings-bodyweight" type="number" inputmode="decimal" min="60" max="600" step="any" placeholder="lb"><button class="btn btn-ghost" type="submit">Save</button></form>
-            <p class="note" id="settings-status" hidden></p>
+          <article class="card prose-card" id="features-settings">
+            <h3>Features</h3>
+            <p>Turn off what you don't use and it disappears from the app. Nothing is deleted; turn it back on anytime.</p>
+            <div id="features-body"></div>
           </article>
           <article class="card prose-card" id="calendar-settings">
             <h3>Calendars</h3>
@@ -248,11 +242,6 @@
               <div class="sheet-actions"><button class="btn btn-primary" type="submit">Add link</button><label class="btn btn-ghost file-button">Upload .ics<input id="calendar-file" type="file" accept=".ics,text/calendar" hidden></label></div>
               <p class="note" id="calendar-status" hidden></p>
             </form>
-          </article>
-          <article class="card prose-card" id="places-settings">
-            <h3>Places &amp; travel</h3>
-            <p>Where you go and how long it takes to get there, so the plan leaves time to travel and warns you when two events are too far apart. Event locations are matched to places by keyword.</p>
-            <div id="places-body"></div>
           </article>
           <article class="card prose-card" id="outlook-settings">
             <h3>Personal Outlook</h3>
@@ -274,6 +263,25 @@
               <button class="btn btn-ghost" type="submit">Save reminders</button>
             </form>
           </article>
+          <details class="advanced-settings">
+            <summary>Advanced</summary>
+          <article class="card prose-card">
+            <h3>Garmin Personal API</h3>
+            <p id="garmin-settings-status" class="muted">Checking Garmin status…</p>
+            <p>Copy <code>.env.example</code> to <code>.env</code> on this computer, paste your key after <code>GARMIN_PERSONAL_API_KEY=</code>, add its expiration date, then sync. The key never appears in this page, the database, or GitHub.</p>
+          </article>
+          <article class="card prose-card">
+            <h3>Bodyweight</h3>
+            <p>Used for pull-ups and dips, so their estimated 1RM counts you plus any added weight. A weight from a daily check-in takes priority.</p>
+            <form id="settings-form" class="inline-form"><input id="settings-bodyweight" type="number" inputmode="decimal" min="60" max="600" step="any" placeholder="lb"><button class="btn btn-ghost" type="submit">Save</button></form>
+            <p class="note" id="settings-status" hidden></p>
+          </article>
+          <article class="card prose-card" id="places-settings" data-feature="travel">
+            <h3>Places &amp; travel</h3>
+            <p>Where you go and how long it takes to get there, so the plan leaves time to travel and warns you when two events are too far apart. Event locations are matched to places by keyword.</p>
+            <div id="places-body"></div>
+          </article>
+          </details>
           <article class="card prose-card">
             <h3>Private by design</h3>
             <p>Compass runs against its local database. Garmin data stays on this server; no Garmin password is stored.</p>
@@ -284,7 +292,7 @@
 
       <nav class="tabbar" aria-label="Main">
         <button type="button" class="active" data-view="today" data-tab="today"><svg><use href="#i-sun"/></svg><span>Today</span></button>
-        <button type="button" data-view="week" data-tab="week"><svg><use href="#i-week"/></svg><span>Week</span></button>
+        <button type="button" data-view="week" data-tab="week"><svg><use href="#i-week"/></svg><span>Plan</span></button>
         <button type="button" data-view="health" data-tab="health"><svg><use href="#i-heart"/></svg><span>Health</span></button>
         <button type="button" data-view="more" data-tab="more"><svg><use href="#i-more"/></svg><span>More</span></button>
       </nav>
@@ -354,15 +362,15 @@
     <dialog id="session-editor-dialog" class="sheet"><form id="session-editor-form"><button class="sheet-close" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><p class="kicker">Edit workout</p><h2 id="editor-heading">Edit workout</h2><p class="muted">Move this session, adjust its workout, or cancel it. Logged sets stay in your history.</p><label>Workout name<input id="editor-title" maxlength="120"></label><div class="form-grid"><label>Date<input id="editor-date" type="date"></label><label>Time budget <span>minutes</span><input id="editor-minutes" type="number" min="10" max="360"></label></div><label>Session note<input id="editor-description" maxlength="500"></label><label>Exercises <span>One per line: Exercise — sets × rep range</span><textarea id="editor-workout" rows="8"></textarea></label><button class="btn btn-ghost full" id="editor-add-exercise" type="button">+ Add an exercise line</button><div class="sheet-actions"><button class="btn btn-danger" id="editor-cancel-session" type="button">Cancel workout</button><button class="btn btn-primary" type="submit">Save changes</button></div></form></dialog>
 
     <script>window.__compassBootState = "loading";</script>
-    <script src="/static/app.js?v=compass-2026-11-30-ui30" onerror="window.__compassBootState='failed: script-error'"></script>
-    <script src="/static/health.js?v=compass-2026-11-30-ui30"></script>
-    <script src="/static/schedule.js?v=compass-2026-11-30-ui30"></script>
-    <script src="/static/assistant.js?v=compass-2026-11-30-ui30"></script>
-    <script src="/static/planner.js?v=compass-2026-11-30-ui30"></script>
-    <script src="/static/calendar.js?v=compass-2026-11-30-ui30"></script>
-    <script src="/static/chat.js?v=compass-2026-11-30-ui30"></script>
-    <script src="/static/places.js?v=compass-2026-11-30-ui30"></script>
-    <script src="/static/routines.js?v=compass-2026-11-30-ui30"></script>
+    <script src="/static/app.js?v=compass-2026-11-30-ui31" onerror="window.__compassBootState='failed: script-error'"></script>
+    <script src="/static/health.js?v=compass-2026-11-30-ui31"></script>
+    <script src="/static/schedule.js?v=compass-2026-11-30-ui31"></script>
+    <script src="/static/assistant.js?v=compass-2026-11-30-ui31"></script>
+    <script src="/static/planner.js?v=compass-2026-11-30-ui31"></script>
+    <script src="/static/calendar.js?v=compass-2026-11-30-ui31"></script>
+    <script src="/static/chat.js?v=compass-2026-11-30-ui31"></script>
+    <script src="/static/places.js?v=compass-2026-11-30-ui31"></script>
+    <script src="/static/routines.js?v=compass-2026-11-30-ui31"></script>
     <script>
       setTimeout(() => {
         if (window.__compassBootState === "ready" || window.__compassBootState.startsWith("failed:")) return;

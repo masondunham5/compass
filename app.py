@@ -929,6 +929,23 @@ def update_settings(payload: SettingsUpdate) -> dict[str, Any]:
     return get_settings()
 
 
+@app.get("/api/features")
+def get_features() -> dict[str, Any]:
+    import features
+    with connection() as db:
+        return features.listing(db)
+
+
+@app.put("/api/features")
+def update_features(payload: dict[str, bool]) -> dict[str, Any]:
+    import features
+    with connection() as db:
+        try:
+            return features.set_many(db, payload)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+
 def _week_metrics(db: sqlite3.Connection, start: date, end: date) -> dict[str, Any]:
     row = db.execute(
         "SELECT AVG(sleep_seconds) / 3600.0, AVG(hrv_ms), AVG(resting_hr), AVG(sleep_score) FROM garmin_daily_metrics WHERE calendar_date BETWEEN ? AND ?",
@@ -1450,6 +1467,12 @@ def race_run_cutoff(db: sqlite3.Connection) -> str | None:
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/service-worker.js")
+def service_worker():
+    # Served from the root so it can speed up the whole app (a worker under /static/ only covers /static/).
+    return FileResponse(STATIC / "service-worker.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")

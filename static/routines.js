@@ -25,7 +25,7 @@ async function routinesLoad() {
 }
 
 function routinesStatus(auto) {
-  if (!auto.enabled) return "Off: suggested blocks wait for you to accept them in Week.";
+  if (!auto.enabled) return "Off: suggested blocks wait for you to accept them in Plan.";
   if (!auto.last_run) return "On: the next run is within 30 minutes.";
   const when = new Date(auto.last_run).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
   return `On · last planned ${when}${auto.last_added ? ` · added ${auto.last_added} block${auto.last_added === 1 ? "" : "s"}` : ""}${auto.last_note ? ` · ${auto.last_note}` : ""}`;

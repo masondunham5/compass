@@ -123,7 +123,7 @@ function renderAgenda(agenda, alerts, todayPlan = null, day = null) {
     ? `<div class="best-slot">Best time for ${esc(cleanTitle(planned[0].title))}: ${esc(agenda.best_slot.start)}–${esc(agenda.best_slot.end)}</div>`
     : planned.length ? `<div class="best-slot">No free ${planned[0].minutes}-minute gap between 6 AM and 10 PM — consider the short version or moving it.</div>` : "";
   const suggested = (todayPlan?.days?.[0]?.blocks || []).filter(block => block.status === "draft");
-  const suggestion = suggested.length ? `<button type="button" class="best-slot as-link" id="review-today-plan">${suggested.length} suggested block${suggested.length === 1 ? "" : "s"} for today (${suggested.map(b => KIND_LABEL_SHORT[b.kind]).filter((v, i, a) => a.indexOf(v) === i).join(" + ")}) — review in Week</button>` : "";
+  const suggestion = suggested.length ? `<button type="button" class="best-slot as-link" id="review-today-plan">${suggested.length} suggested block${suggested.length === 1 ? "" : "s"} for today (${suggested.map(b => KIND_LABEL_SHORT[b.kind]).filter((v, i, a) => a.indexOf(v) === i).join(" + ")}) — review in Plan</button>` : "";
   const examAlerts = alerts.map(alert => `<div class="alert ${esc(alert.level)}" style="margin-top:10px">${icon("alert")}<div><b>${esc(alert.title)}</b><p>${esc(alert.message)}</p></div></div>`).join("");
   const heading = isToday ? "Today's schedule" : `${asDate(day).toLocaleDateString(undefined, { weekday: "long" })}'s schedule`;
   card.innerHTML = `<div class="agenda-head"><h3>${esc(heading)}</h3><span>${agenda.events.length ? `${busyHours} h busy` : "Nothing on the calendar"}</span></div>
