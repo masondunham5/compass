@@ -76,3 +76,40 @@ def test_first_sync_backfills_two_weeks(db, monkeypatch):
     assert garmin_auto.days_to_sync(db) == 2
     monkeypatch.setenv("GARMIN_SYNC_DAYS", "40")
     assert garmin_auto.days_to_sync(db) == 7
+
+
+def test_sync_button_runs_in_the_background_and_reports_back(db, monkeypatch):
+    """The phone can lock mid-sync: the server finishes on its own and the page polls for the result."""
+    import threading
+    import time
+
+    from fastapi.testclient import TestClient
+
+    import app
+    import garmin_sync
+
+    release = threading.Event()
+    calls = []
+
+    def fake_run_sync(days):
+        calls.append(days)
+        release.wait(5)
+        return {"status": "success", "metrics_updated": days, "activities_imported": 1}
+
+    monkeypatch.setattr(garmin_sync, "run_sync", fake_run_sync)
+    client = TestClient(app.app)
+    started = client.post("/api/garmin/sync").json()
+    assert started["running"] is True and started["mode"] == "sync"
+    assert client.post("/api/garmin/sync").json()["running"] is True  # a second tap watches the same job
+    release.set()
+    for _ in range(50):
+        job = client.get("/api/garmin/sync/job").json()
+        if not job["running"]:
+            break
+        time.sleep(0.05)
+    assert job["running"] is False and job["result"]["days_synced"] == 14 and job["error"] is None  # first sync: two weeks
+    assert calls == [14]
+
+    monkeypatch.delenv("GARMIN_PERSONAL_API_KEY")
+    refused = client.post("/api/garmin/sync")
+    assert refused.status_code == 400 and ".env" in refused.json()["detail"]

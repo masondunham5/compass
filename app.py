@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
@@ -512,41 +513,61 @@ def today_view() -> dict[str, Any]:
     }
 
 
+# Manual syncs run on the server in the background; the page polls /api/garmin/sync/job. A phone
+# can lock, switch apps or lose signal mid-sync (a 30-day backfill takes ~3 minutes) without
+# breaking it, and a second tap while one is running just watches the same job.
+_garmin_job: dict[str, Any] = {"running": False, "mode": None, "result": None, "error": None, "started_at": None}
+_garmin_job_lock = threading.Lock()
+
+
+def _garmin_days(mode: str) -> int:
+    if mode == "backfill":
+        return 30
+    with connection() as db:
+        import garmin_auto
+        return garmin_auto.days_to_sync(db)
+
+
+def _run_garmin_job(mode: str) -> None:
+    from garmin_sync import GarminSyncError, run_sync
+    try:
+        days = _garmin_days(mode)
+        result = run_sync(days=days)
+        result["days_synced"] = days
+        _garmin_job.update(result=result, error=None)
+    except GarminSyncError as error:
+        _garmin_job.update(result=None, error=str(error))
+    except Exception:  # noqa: BLE001 - shown to the user; details stay in the server log
+        _garmin_job.update(result=None, error="The Garmin sync stopped unexpectedly. Try again in a few minutes.")
+    finally:
+        _garmin_job["running"] = False
+
+
+def _start_garmin_job(mode: str) -> dict[str, Any]:
+    if not os.getenv("GARMIN_PERSONAL_API_KEY", "").strip():
+        raise HTTPException(status_code=400, detail="Garmin is not connected on the computer running Compass. Copy your .env file into its Compass folder and restart the Compass - Server task.")
+    with _garmin_job_lock:
+        if not _garmin_job["running"]:
+            _garmin_job.update(running=True, mode=mode, result=None, error=None, started_at=datetime.now().astimezone().isoformat(timespec="seconds"))
+            threading.Thread(target=_run_garmin_job, args=(mode,), daemon=True).start()
+    return garmin_job()
+
+
+@app.get("/api/garmin/sync/job")
+def garmin_job() -> dict[str, Any]:
+    return dict(_garmin_job)
+
+
 @app.post("/api/garmin/sync")
 def sync_garmin_now() -> dict[str, Any]:
-    if not os.getenv("GARMIN_PERSONAL_API_KEY", "").strip():
-        raise HTTPException(status_code=400, detail="Garmin is not connected yet. Add your key to the local .env file first.")
-    try:
-        from garmin_sync import GarminSyncError, run_sync
-        with connection() as db:
-            has_history = db.execute("SELECT 1 FROM garmin_daily_metrics LIMIT 1").fetchone() is not None
-        raw_days = os.getenv("GARMIN_SYNC_DAYS", "2")
-        try:
-            regular_days = max(1, min(int(raw_days), 7))
-        except ValueError:
-            regular_days = 2
-        # First successful connection gets enough context for useful trends.
-        result = run_sync(days=regular_days if has_history else 14)
-        result["days_synced"] = regular_days if has_history else 14
-        result["initial_backfill"] = not has_history
-        return result
-    except GarminSyncError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+    """Start a sync of the last few days (first sync: 14) in the background."""
+    return _start_garmin_job("sync")
 
 
 @app.post("/api/garmin/backfill")
 def backfill_garmin_history() -> dict[str, Any]:
-    """Fetch a bounded 30-day history only when the user explicitly requests it."""
-    if not os.getenv("GARMIN_PERSONAL_API_KEY", "").strip():
-        raise HTTPException(status_code=400, detail="Garmin is not connected yet. Add your key to the local .env file first.")
-    try:
-        from garmin_sync import GarminSyncError, run_sync
-        result = run_sync(days=30)
-        result["days_synced"] = 30
-        result["initial_backfill"] = False
-        return result
-    except GarminSyncError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+    """Start a bounded 30-day history fetch in the background (only on explicit request)."""
+    return _start_garmin_job("backfill")
 
 
 @app.post("/api/health/checkin")

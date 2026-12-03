@@ -50,7 +50,7 @@ async function api(path, options = {}) {
     throw new Error(message);
   }
   const data = await response.json();
-  if (isGet && path.startsWith("/api/")) apiCacheWrite(path, data);
+  if (isGet && path.startsWith("/api/") && !path.endsWith("/job")) apiCacheWrite(path, data);  // job status is live-only
   return data;
 }
 const quietly = promise => promise.catch(() => null);
@@ -115,7 +115,8 @@ function selectView(view) {
   if (view === "week" && window.renderWeek) window.renderWeek();
   if (view === "school" && window.renderSchool) window.renderSchool().catch(error => { $("#school-status").textContent = error.message; });
   if (view === "work" && window.renderWork) window.renderWork();
-  if (view !== "workout") { state.returnView = view; holdScreenAwake(false); }
+  if (view !== "workout") { state.returnView = view; holdScreenAwake(false); if (activeWorkout()?.onScreen) saveActiveWorkout({ onScreen: false }); }
+  renderResumeBar();
   window.scrollTo({ top: 0 });
 }
 
@@ -147,7 +148,15 @@ async function load() {
   });
   Object.assign(state, { today, dashboard, health, syncHistory, overview, history, activities, progress, insights, plans });
   activePlan = plans?.plans?.find(plan => plan.status === "active") || null;
-  if (!state.selectedDay || !today.week.some(day => day.date === state.selectedDay)) state.selectedDay = today.today;
+  // A new day (first open in the morning, or the app was left open overnight): jump every view
+  // back to today instead of staying on the day you last looked at.
+  const newDay = state.loadedFor !== today.today;
+  if (newDay || !state.selectedDay || !today.week.some(day => day.date === state.selectedDay)) state.selectedDay = today.today;
+  if (newDay && state.loadedFor) {
+    if (typeof cal !== "undefined") cal.day = today.today;
+    if (typeof weekStartOffset !== "undefined") weekStartOffset = 0;
+  }
+  state.loadedFor = today.today;
   renderToday();
   renderRecovery();
   renderTrain();
@@ -385,7 +394,9 @@ function renderRecovery() {
   const syncButton = $("#garmin-sync");
   syncButton.dataset.mode = historyDays < 30 ? "backfill" : "sync";
   syncButton.textContent = historyDays < 30 ? "Backfill 30 days" : "Sync now";
-  syncButton.disabled = !status.configured;
+  syncButton.disabled = false;  // even when not connected: tapping explains what's missing
+  if (status.configured && !garminPoll) api("/api/garmin/sync/job").then(job => { if (job.running) watchGarminJob(job); }).catch(() => {});
+  else if (garminPoll) syncButton.disabled = true;
   const message = $("#garmin-sync-message");
   const notice = lastSync && ["error", "partial"].includes(lastSync.status) ? lastSync.message : status.warning;
   if (!message.dataset.sticky) { message.hidden = !notice; message.textContent = notice || ""; message.classList.toggle("error", lastSync?.status === "error"); }
@@ -450,24 +461,53 @@ function renderSyncHistory() {
     : `<div class="empty"><b>No syncs yet</b>Your first Garmin sync will appear here.</div>`;
 }
 
+/* The sync runs on the server (it keeps going if the phone locks); this just starts it and polls. */
+let garminPoll = null;
 async function runGarminSync(mode) {
-  const button = $("#garmin-sync"); const message = $("#garmin-sync-message");
-  button.disabled = true; button.textContent = mode === "backfill" ? "Backfilling…" : "Syncing…";
-  message.hidden = false; message.classList.remove("error"); message.dataset.sticky = "1";
-  message.textContent = mode === "backfill" ? "Fetching 30 days from Garmin. This takes about 3 minutes." : "Pulling your latest Garmin data…";
+  const message = $("#garmin-sync-message");
   try {
-    const result = await api(mode === "backfill" ? "/api/garmin/backfill" : "/api/garmin/sync", { method: "POST" });
-    message.textContent = result.status === "partial" ? result.message : `Done: ${result.metrics_updated} days and ${result.activities_imported} activities updated.`;
-    await load();
-    // The sync can succeed while Garmin itself has nothing for today yet (watch not uploaded).
-    const todayRow = (state.dashboard?.records || []).find(record => record.calendar_date === state.today.today);
-    if (result.status !== "partial" && num(todayRow?.sleep_seconds) === null) {
-      message.textContent += " Garmin hasn't received last night's sleep yet. Sync your watch in the Garmin Connect app, then sync here again.";
-    }
+    const job = await api(mode === "backfill" ? "/api/garmin/backfill" : "/api/garmin/sync", { method: "POST" });
+    watchGarminJob(job);
   } catch (error) {
-    message.textContent = error.message; message.classList.add("error");
-    button.disabled = false; button.textContent = mode === "backfill" ? "Backfill 30 days" : "Sync now";
-  } finally { delete message.dataset.sticky; }
+    message.hidden = false; message.textContent = error.message; message.classList.add("error");
+  }
+}
+
+function showGarminJob(job) {
+  const button = $("#garmin-sync"); const message = $("#garmin-sync-message");
+  if (job.running) {
+    button.disabled = true; button.textContent = job.mode === "backfill" ? "Backfilling…" : "Syncing…";
+    message.hidden = false; message.classList.remove("error"); message.dataset.sticky = "1";
+    message.textContent = job.mode === "backfill" ? "Fetching 30 days from Garmin. This takes about 3 minutes; it keeps going if you leave." : "Pulling your latest Garmin data… It keeps going if you leave.";
+  }
+}
+
+function watchGarminJob(job) {
+  showGarminJob(job);
+  clearTimeout(garminPoll);
+  if (!job.running) return finishGarminJob(job);
+  garminPoll = setTimeout(async () => {
+    try { watchGarminJob(await api("/api/garmin/sync/job")); }
+    catch { garminPoll = setTimeout(() => watchGarminJob(job), 5000); }  // offline for a moment: keep waiting
+  }, 2000);
+}
+
+async function finishGarminJob(job) {
+  const message = $("#garmin-sync-message");
+  garminPoll = null;
+  delete message.dataset.sticky;
+  if (!job.result && !job.error) return;  // nothing ran
+  await load();
+  message.hidden = false;
+  if (job.error) { message.textContent = job.error; message.classList.add("error"); return; }
+  const result = job.result;
+  message.classList.toggle("error", result.status === "partial");
+  message.textContent = result.status === "partial" ? result.message : `Done: ${result.metrics_updated} days and ${result.activities_imported} activities updated.`;
+  // The sync can succeed while Garmin itself has nothing for today yet (watch not uploaded).
+  const todayRow = (state.dashboard?.records || []).find(record => record.calendar_date === state.today.today);
+  if (result.status !== "partial" && num(todayRow?.sleep_seconds) === null) {
+    message.textContent += " Garmin hasn't received last night's sleep yet. Sync your watch in the Garmin Connect app, then sync here again.";
+  }
 }
 
 /* ---------------------------------------------------------------- Train */
@@ -573,6 +613,57 @@ function openSessionSheet(session) {
   openDialog(sheet);
 }
 
+/* ---------------------------------------------------------------- Workout in progress
+   Saved in localStorage so it survives leaving the workout screen and the phone reloading the
+   page in the background: a bar above the tabs offers Resume, and a reload that happens while
+   you were on the workout screen reopens it. Logged sets are on the server already; this keeps
+   which workout, when it started, the rest timer, and numbers typed into sets not logged yet. */
+const ACTIVE_WORKOUT = "compass.activeWorkout";
+const WORKOUT_MAX_AGE = 6 * 3600 * 1000;
+function activeWorkout() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ACTIVE_WORKOUT) || "null");
+    if (saved && Date.now() - saved.startedAt < WORKOUT_MAX_AGE) return saved;
+    if (saved) localStorage.removeItem(ACTIVE_WORKOUT);
+  } catch { /* storage blocked */ }
+  return null;
+}
+function saveActiveWorkout(patch) {
+  const current = activeWorkout();
+  if (!current && !patch.id) return null;
+  const next = { ...(current || {}), ...patch };
+  try { localStorage.setItem(ACTIVE_WORKOUT, JSON.stringify(next)); } catch { /* storage blocked */ }
+  renderResumeBar();
+  return next;
+}
+function clearActiveWorkout() {
+  try { localStorage.removeItem(ACTIVE_WORKOUT); } catch { /* storage blocked */ }
+  renderResumeBar();
+}
+function workoutDraftKey(row) {
+  return `${row.closest(".exercise")?.querySelector("h3")?.textContent}|${row.dataset.setNumber}`;
+}
+
+function renderResumeBar() {
+  const bar = $("#resume-bar");
+  if (!bar) return;
+  const active = activeWorkout();
+  const onWorkout = $("#view-workout")?.classList.contains("active");
+  bar.hidden = !active || onWorkout;
+  document.body.classList.toggle("has-resume-bar", !bar.hidden);
+  if (bar.hidden) return;
+  const minutes = Math.max(0, Math.floor((Date.now() - active.startedAt) / 60000));
+  const rest = active.timerEnd && active.timerEnd > Date.now() ? Math.ceil((active.timerEnd - Date.now()) / 1000) : 0;
+  const detail = rest ? `Rest ${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}` : `${minutes} min in`;
+  bar.innerHTML = `<span class="live-dot"></span><div class="grow"><b>${esc(active.title || "Workout")}</b><small>${active.kind === "run" ? "Run" : "Workout"} in progress · ${detail}</small></div>
+    <button type="button" class="btn btn-primary small" id="resume-workout">Resume</button><button type="button" class="icon-btn small" id="end-workout" aria-label="Stop tracking this workout">${icon("close")}</button>`;
+  $("#resume-workout").onclick = () => openSession(active.id, active.options || {});
+  $("#end-workout").onclick = () => {
+    if (confirm(`Stop tracking ${active.title || "this workout"}? Sets you logged are kept; it just won't be marked finished.`)) { stopTimer(); clearActiveWorkout(); }
+  };
+}
+setInterval(() => { if (!document.hidden && !$("#resume-bar")?.hidden) renderResumeBar(); }, 1000);
+
 /* ---------------------------------------------------------------- Workout */
 
 // Rest timer counts down to a fixed end time, so it stays right even if the phone throttles the page.
@@ -580,10 +671,11 @@ let timerEnd = 0;
 let lastRest = 90;
 let wakeLock = null;
 function formatTimer() { return `${String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:${String(timerSeconds % 60).padStart(2, "0")}`; }
-function stopTimer() { clearInterval(timerId); timerId = null; }
+function stopTimer() { clearInterval(timerId); timerId = null; if (activeWorkout()?.timerEnd) saveActiveWorkout({ timerEnd: 0 }); }
 function updateTimer() { const output = $("#rest-clock"); if (output) output.textContent = formatTimer(); }
 function startTimer(seconds = lastRest) {
   stopTimer(); lastRest = seconds; timerEnd = Date.now() + seconds * 1000;
+  saveActiveWorkout({ timerEnd, lastRest: seconds });
   $(".rest-bar")?.classList.remove("done");
   const tick = () => {
     timerSeconds = Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000));
@@ -627,6 +719,11 @@ function updateWorkoutProgress() {
 async function openSession(sessionId, options = {}) {
   const session = await api(`/api/sessions/${encodeURIComponent(sessionId)}`);
   const back = state.returnView;
+  const saved = activeWorkout();
+  if (session.status === "completed") { if (saved?.id === session.id) clearActiveWorkout(); }
+  else if (saved?.id !== session.id) saveActiveWorkout({ id: session.id, title: cleanTitle(session.title), kind: session.kind, options, startedAt: Date.now(), drafts: {}, timerEnd: 0 });
+  else saveActiveWorkout({ options });
+  saveActiveWorkout({ onScreen: true });
   selectView("workout");
   const target = $("#workout");
   const done = session.status === "completed";
@@ -652,7 +749,7 @@ async function openSession(sessionId, options = {}) {
       const submit = form.querySelector('button[type="submit"]'); submit.disabled = true; submit.textContent = "Saving…";
       try {
         await api(`/api/sessions/${encodeURIComponent(session.id)}/log-run`, { method: "POST", body: JSON.stringify({ distance_miles: Number($("#run-distance").value), duration_minutes: Number($("#run-duration").value), average_hr: $("#run-average-hr").value ? Number($("#run-average-hr").value) : null, max_hr: $("#run-max-hr").value ? Number($("#run-max-hr").value) : null, effort: Number($("#run-effort").value), notes: $("#run-notes").value.trim() }) });
-        await load(); selectView(back);
+        clearActiveWorkout(); await load(); selectView(back);
       } catch (error) { alert(error.message); } finally { submit.disabled = false; submit.textContent = "Log run & finish"; }
     };
     return;
@@ -671,7 +768,7 @@ async function openSession(sessionId, options = {}) {
   }).join("");
   const addButton = done ? "" : `<button class="btn btn-ghost full add-exercise" type="button" id="add-exercise">${icon("plus")}Add exercise</button>`;
   target.innerHTML = `${header}<div class="workout-progress"><i></i></div>${exercises}${addButton}<div class="rest-bar"><button class="timer" type="button" id="timer-toggle"><b id="rest-clock">01:30</b><span>Rest</span></button>${done ? "" : '<button class="btn btn-primary" type="button" id="finish-session">Finish workout</button>'}</div>`;
-  $("#workout-back").onclick = () => { stopTimer(); selectView(back); };
+  $("#workout-back").onclick = () => selectView(back);  // the workout stays open: Resume from the bar
   const add = $("#add-exercise");
   if (add) add.onclick = () => openCatalog({ title: "Add exercise", onPick: item => openExerciseConfig(item, { mode: "add" }) });
   target.querySelectorAll(".exercise").forEach(card => {
@@ -682,13 +779,28 @@ async function openSession(sessionId, options = {}) {
   $("#timer-toggle").onclick = () => (timerId ? stopTimer() : startTimer());
   if (!done) holdScreenAwake(true);
   const firstRest = session.exercises[0]?.rest_seconds;
-  if (firstRest && !timerId) { lastRest = firstRest; timerSeconds = firstRest; updateTimer(); }
+  const resumed = activeWorkout();
+  if (!timerId && resumed?.id === session.id && resumed.timerEnd > Date.now()) { startTimer(Math.ceil((resumed.timerEnd - Date.now()) / 1000)); lastRest = resumed.lastRest || lastRest; }
+  else if (firstRest && !timerId) { lastRest = firstRest; timerSeconds = firstRest; updateTimer(); }
+  const drafts = resumed?.id === session.id ? resumed.drafts || {} : {};
+  target.querySelectorAll(".set-row").forEach(row => {
+    if (row.querySelector(".set-check.logged")) return;
+    const inputs = [...row.querySelectorAll("input")];
+    const typed = drafts[workoutDraftKey(row)];
+    if (typed) inputs.forEach((input, i) => { if (typed[i] !== undefined) input.value = typed[i]; });
+    inputs.forEach(input => input.addEventListener("input", () => {
+      const now = activeWorkout();
+      if (now?.id === session.id) saveActiveWorkout({ drafts: { ...(now.drafts || {}), [workoutDraftKey(row)]: inputs.map(field => field.value) } });
+    }));
+  });
   target.querySelectorAll(".set-row").forEach(row => {
     const inputs = row.querySelectorAll("input");
     row.querySelector(".add-weight").onclick = () => { inputs[0].value = Number(inputs[0].value || 0) + 5; };
     row.querySelector(".set-check").onclick = async () => {
       await api(`/api/sessions/${encodeURIComponent(session.id)}/sets`, { method: "PUT", body: JSON.stringify({ exercise_index: Number(row.dataset.exerciseIndex), set_number: Number(row.dataset.setNumber), weight: Number(inputs[0].value), reps: Number(inputs[1].value), rpe: inputs[2].value ? Number(inputs[2].value) : null, note: "" }) });
       const check = row.querySelector(".set-check"); check.classList.add("logged"); check.textContent = "✓";
+      const now = activeWorkout();
+      if (now?.drafts) { const { [workoutDraftKey(row)]: _logged, ...remaining } = now.drafts; saveActiveWorkout({ drafts: remaining }); }
       const rest = session.exercises.find(item => item.index === Number(row.dataset.exerciseIndex))?.rest_seconds;
       updateWorkoutProgress(); startTimer(rest || lastRest);
     };
@@ -698,7 +810,7 @@ async function openSession(sessionId, options = {}) {
   if (finish) finish.onclick = async () => {
     finish.disabled = true;
     await api(`/api/sessions/${encodeURIComponent(session.id)}/complete`, { method: "POST", body: JSON.stringify({ minutes, notes: options.cap ? `Short version: ${options.cap} sets per exercise` : "Logged in Compass", metrics: options.cap ? { capped_sets: options.cap } : {} }) });
-    stopTimer(); state.fullSession = false; await load(); selectView(back);
+    stopTimer(); clearActiveWorkout(); state.fullSession = false; await load(); selectView(back);
   };
 }
 
@@ -1302,13 +1414,24 @@ if ("serviceWorker" in navigator) {
 window.__compassBootState = "ready";
 // Once every script has run: paint the last-known screens right away from saved copies. That pass
 // never waits on the network, so it finishes (in microtasks) before the timer starts the real load.
+const localIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 function bootCompass() {
   apiFromCache = true;
   load().catch(() => {});
   setTimeout(() => {
     apiFromCache = false;
-    load().catch(error => {
-      if (state.today) return;  // showing the saved copy; the next refresh tries again
+    // The saved copy has painted by now. One from an earlier day is dimmed until today's data arrives.
+    const stale = Boolean(state.today && state.today.today !== localIso());
+    document.body.classList.toggle("is-stale", stale);
+    const resume = activeWorkout();
+    if (resume?.onScreen) openSession(resume.id, resume.options || {}).catch(() => renderResumeBar());
+    else renderResumeBar();
+    load().then(() => document.body.classList.remove("is-stale")).catch(error => {
+      document.body.classList.remove("is-stale");
+      if (state.today) {  // showing the saved copy; the next refresh tries again
+        if (stale) $("#today-kicker").textContent = `Can't reach Compass · showing ${fmtShort(state.today.today)}`;
+        return;
+      }
       $("#today-title").textContent = "Can't reach Compass";
       $("#today-card").innerHTML = `<div class="empty-day"><p class="muted">${esc(error.message || "The server did not respond.")} Check that the app is running on this computer.</p></div>`;
     });

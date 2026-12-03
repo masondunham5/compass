@@ -827,3 +827,28 @@ select.parking-add { width: auto; padding: 6px 10px; font-size: .88rem; }
 .advanced-settings > summary::before { content: "▸ "; }
 .advanced-settings[open] > summary::before { content: "▾ "; }
 .advanced-settings > .card + .card { margin-top: 14px; }
+
+/* A saved copy from an earlier day, shown while today's data loads */
+body.is-stale main .view { opacity: .45; transition: opacity .2s; pointer-events: none; }
+
+/* ---------- Workout in progress: Resume bar above the tabs ---------- */
+.resume-bar {
+  position: fixed; z-index: 19; left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px);
+  display: flex; align-items: center; gap: 12px; max-width: 616px; margin: 0 auto; padding: 10px 10px 10px 16px;
+  border: 1px solid var(--accent-strong); border-radius: 16px; background: rgba(32, 21, 54, .97); backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+.resume-bar[hidden] { display: none; }
+.resume-bar .grow { min-width: 0; }
+.resume-bar b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resume-bar small { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.resume-bar .btn { min-height: 38px; padding: 0 16px; }
+.resume-bar .icon-btn svg { width: 16px; height: 16px; }
+.live-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 0 rgba(255, 99, 99, .6); animation: live-pulse 1.6s infinite; }
+@keyframes live-pulse { 70% { box-shadow: 0 0 0 8px rgba(255, 99, 99, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 99, 99, 0); } }
+body.has-resume-bar .screens { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 96px); }
+body.has-resume-bar .chat-fab { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 86px); }
+@media (min-width: 1100px) {
+  .resume-bar { left: calc(var(--rail) + 24px); right: 24px; bottom: 20px; }
+  body.has-resume-bar .chat-fab { bottom: 96px; }
+}
