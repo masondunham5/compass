@@ -17,6 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import activities  # noqa: E402
 import app  # noqa: E402
 import core  # noqa: E402
 import garmin_sync  # noqa: E402
@@ -234,3 +235,18 @@ def test_daily_metric_extracts_extended_fields():
     assert record["hrv_status"] == "BALANCED"
     assert record["hrv_baseline_low"] == 52
     assert record["resting_hr"] == 49
+
+
+def test_a_matched_planned_run_is_overwritten_with_the_garmin_details():
+    app.initialize()
+    with app.connection() as db:
+        garmin_sync.ensure_schema(db)
+        db.execute("INSERT INTO sessions (id, session_date, kind, title, minutes, description, workout_json, status) "
+                   "VALUES ('easy', '2026-01-05', 'run', 'W1 · Easy 4 mi', 40, 'Easy pace, conversational.', '[{\"name\": \"Easy\"}]', 'planned')")
+        db.execute("INSERT INTO imported_activities (id, source, activity_date, activity_type, title, distance_miles, duration_minutes, average_hr, max_hr, elevation_feet, imported_at) "
+                   "VALUES ('g1', 'Garmin API', '2026-01-06', 'running', 'Evening Run', 5.02, 42.5, 152, 171, 120, 't')")
+        assert app.match_garmin_activities(db) == 1
+        row = db.execute("SELECT * FROM sessions WHERE id = 'easy'").fetchone()
+        assert (row["session_date"], row["title"], row["minutes"], row["status"], row["workout_json"]) == ("2026-01-06", "Run · 5.0 mi", 42, "completed", "[]")
+        assert row["description"] == "From your Garmin (Evening Run): 5.02 mi in 42:30 (8:28/mi) · avg HR 152, max 171 · 120 ft climb."
+        assert activities.overwrite_matched_runs(db) == 0  # nothing left to change

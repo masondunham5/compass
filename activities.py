@@ -190,7 +190,62 @@ def match_garmin_activities(db: sqlite3.Connection) -> int:
     for activity in leftovers:  # runs with no planned run nearby: record them as their own session
         if garmin_activity_kind(activity["activity_type"]) == "run" and not _linked(db, activity["id"]):
             matched += _create_run(db, activity)
+    overwrite_matched_runs(db)
     return matched
+
+
+def _clock(minutes: float) -> str:
+    seconds = round(minutes * 60)
+    hours, rest = divmod(seconds, 3600)
+    return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+
+def _run_summary(miles: float | None, minutes: float | None, avg_hr: float | None, max_hr: float | None, climb: float | None, names: list[str]) -> str:
+    parts = []
+    if miles and minutes:
+        parts.append(f"{miles:.2f} mi in {_clock(minutes)} ({_clock(minutes / miles)}/mi)")
+    elif miles:
+        parts.append(f"{miles:.2f} mi")
+    elif minutes:
+        parts.append(_clock(minutes))
+    if avg_hr:
+        parts.append(f"avg HR {round(avg_hr)}" + (f", max {round(max_hr)}" if max_hr else ""))
+    if climb:
+        parts.append(f"{round(climb)} ft climb")
+    return f"From your Garmin ({', '.join(names)}): " + " · ".join(parts) + "."
+
+
+def overwrite_matched_runs(db: sqlite3.Connection) -> int:
+    """A planned run that a Garmin run matched shows what you actually ran: the watch's date,
+    distance, time, pace and heart rate replace the plan's title, minutes and description.
+    Two watch runs matched to one session are added together. Safe to run on every sync."""
+    rows = db.execute(
+        """SELECT a.* FROM imported_activities a JOIN sessions s ON s.id = a.linked_session_id
+           WHERE a.source = 'Garmin API' AND s.kind = 'run' AND s.source != 'garmin'
+           ORDER BY a.linked_session_id, a.activity_date, a.imported_at"""
+    ).fetchall()
+    by_session: dict[str, list[sqlite3.Row]] = {}
+    for row in rows:
+        if garmin_activity_kind(row["activity_type"]) == "run":
+            by_session.setdefault(row["linked_session_id"], []).append(row)
+    changed = 0
+    for session_id, runs in by_session.items():
+        miles = sum(r["distance_miles"] or 0 for r in runs) or None
+        minutes = sum(r["duration_minutes"] or 0 for r in runs) or None
+        timed = [(r["average_hr"], r["duration_minutes"] or 0) for r in runs if r["average_hr"]]
+        weight = sum(m for _, m in timed)
+        avg_hr = (sum(hr * m for hr, m in timed) / weight if weight else sum(hr for hr, _ in timed) / len(timed)) if timed else None
+        max_hr = max((r["max_hr"] for r in runs if r["max_hr"]), default=None)
+        climb = sum(r["elevation_feet"] or 0 for r in runs) or None
+        title = f"Run · {miles:.1f} mi" if miles else "Run"
+        description = _run_summary(miles, minutes, avg_hr, max_hr, climb, [r["title"] for r in runs])
+        current = db.execute("SELECT session_date, title, minutes, description, workout_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        wanted = (runs[0]["activity_date"], title, max(1, round(minutes)) if minutes else current["minutes"], description, "[]")
+        if tuple(current) == wanted:
+            continue
+        db.execute("UPDATE sessions SET session_date = ?, title = ?, minutes = ?, description = ?, workout_json = ? WHERE id = ?", (*wanted, session_id))
+        changed += 1
+    return changed
 
 
 def _linked(db: sqlite3.Connection, activity_id: str) -> bool:
