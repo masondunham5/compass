@@ -7,7 +7,7 @@
     <link rel="manifest" href="/static/manifest.webmanifest?v=2">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg?v=2">
     <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-12-03-ui32">
+    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-12-04-ui33">
     <title>Compass</title>
   </head>
   <body>
@@ -51,11 +51,11 @@
           <div id="fuel-today"></div>
           </div>
           <div class="today-side">
+          <p class="caption" id="today-stats-caption" hidden></p>
+          <button class="card stat-strip" id="today-stats" type="button" aria-label="Open recovery details"></button>
           <h2 class="section-title">Training</h2>
           <article class="card session-card" id="today-card"><p class="muted pad">Loading today…</p></article>
           <div id="today-extra"></div>
-          <p class="caption" id="today-stats-caption" hidden></p>
-          <button class="card stat-strip" id="today-stats" type="button" aria-label="Open recovery details"></button>
           <p class="up-next" id="up-next" hidden></p>
           <h2 class="section-title" data-feature="habits">Daily habits</h2>
           <article class="card list-card" id="habit-list" data-feature="habits"></article>
@@ -73,6 +73,11 @@
           </div>
           <p id="garmin-sync-message" class="note" hidden></p>
 
+          <div class="section-head"><h2 class="section-title">Trends</h2><div class="segmented small" role="group" aria-label="Trend range"><button type="button" class="active" data-garmin-days="7">7 days</button><button type="button" data-garmin-days="30">30 days</button></div></div>
+          <div class="trend-grid" id="trend-grid"></div>
+
+          <details class="advanced-settings more-details">
+          <summary>More health details</summary>
           <h2 class="section-title">Training load</h2>
           <article class="card load-card" id="load-card"><p class="muted">Loading…</p></article>
           <h2 class="section-title">Sleep coach</h2>
@@ -89,9 +94,6 @@
             <div class="readiness-foot"><p class="faint">Rules only · no AI · never changes your plan.</p><button class="btn btn-ghost" id="recovery-checkin" type="button">Log check-in</button></div>
           </article>
 
-          <div class="section-head"><h2 class="section-title">Trends</h2><div class="segmented small" role="group" aria-label="Trend range"><button type="button" class="active" data-garmin-days="7">7 days</button><button type="button" data-garmin-days="30">30 days</button></div></div>
-          <div class="trend-grid" id="trend-grid"></div>
-
           <h2 class="section-title">Endurance</h2>
           <div class="tile-grid" id="endurance-tiles"></div>
 
@@ -100,6 +102,7 @@
 
           <h2 class="section-title">Sync history</h2>
           <article class="card list-card" id="sync-history"></article>
+          </details>
         </section>
 
         <!-- TRAIN -->
@@ -126,22 +129,25 @@
           <div class="card stat-strip static" id="progress-stats"></div>
           <div class="section-head" data-feature="goals"><h2 class="section-title">Goals</h2><button class="btn btn-ghost small" id="add-goal" type="button">Add goal</button></div>
           <div id="goal-list" class="stack" data-feature="goals"></div>
-          <h2 class="section-title">What affects you</h2>
-          <article class="card" id="insight-list"></article>
-          <div class="section-head"><h2 class="section-title">Long-term trends</h2><div class="segmented small" role="group" aria-label="Trend range"><button type="button" data-trend-days="90">3 mo</button><button type="button" class="active" data-trend-days="180">6 mo</button><button type="button" data-trend-days="365">1 yr</button></div></div>
-          <div class="trend-grid" id="long-trends"></div>
-          <article class="card" id="race-predictions"></article>
-          <div class="report-links"><a class="btn btn-ghost" href="/api/health/report/monthly" target="_blank" rel="noopener">Monthly report</a><a class="btn btn-ghost" href="/api/health/report/doctor" target="_blank" rel="noopener">Doctor summary</a></div>
           <div class="section-head"><h2 class="section-title">Week in review</h2><div class="week-nav"><button type="button" class="icon-btn small" id="review-prev" aria-label="Previous week"><svg><use href="#i-back"/></svg></button><span id="review-range"></span><button type="button" class="icon-btn small" id="review-next" aria-label="Next week"><svg><use href="#i-chevron"/></svg></button></div></div>
           <article class="card review-card" id="review-card"><p class="muted">Loading…</p></article>
           <h2 class="section-title">Lifts</h2>
           <article class="card list-card" id="progress-list"></article>
+          <div class="section-head"><h2 class="section-title">Long-term trends</h2><div class="segmented small" role="group" aria-label="Trend range"><button type="button" data-trend-days="90">3 mo</button><button type="button" class="active" data-trend-days="180">6 mo</button><button type="button" data-trend-days="365">1 yr</button></div></div>
+          <div class="trend-grid" id="long-trends"></div>
+          <details class="advanced-settings more-details">
+          <summary>More progress details</summary>
+          <h2 class="section-title">What affects you</h2>
+          <article class="card" id="insight-list"></article>
+          <article class="card" id="race-predictions"></article>
+          <div class="report-links"><a class="btn btn-ghost" href="/api/health/report/monthly" target="_blank" rel="noopener">Monthly report</a><a class="btn btn-ghost" href="/api/health/report/doctor" target="_blank" rel="noopener">Doctor summary</a></div>
+          </details>
         </section>
 
         <!-- WEEK -->
         <section id="view-week" class="view" aria-labelledby="week-title">
           <header class="page-head">
-            <div><p class="kicker" id="week-kicker">&nbsp;</p><h1 id="week-title">Plan</h1></div>
+            <div><button class="back-link" type="button" data-view="more"><svg><use href="#i-back"/></svg>More</button><p class="kicker" id="week-kicker">&nbsp;</p><h1 id="week-title">Plan</h1></div>
             <div class="week-nav"><button type="button" class="icon-btn small" id="week-prev" aria-label="Previous week"><svg><use href="#i-back"/></svg></button><button type="button" class="icon-btn small" id="week-next" aria-label="Next week"><svg><use href="#i-chevron"/></svg></button></div>
           </header>
           <div class="week-main">
@@ -168,6 +174,7 @@
         <section id="view-more" class="view" aria-labelledby="more-title">
           <header class="page-head"><div><p class="kicker">Compass</p><h1 id="more-title">More</h1></div></header>
           <article class="card list-card">
+            <button type="button" class="row-item" data-view="week"><div class="grow"><b>Plan</b><small>Calendar and to-dos (Outlook shows the same plan)</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="school"><div class="grow"><b>School</b><small id="more-school-note">Assignments and deadlines from School To Do</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="work"><div class="grow"><b>Work schedule</b><small>Shifts during school terms and breaks</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="settings"><div class="grow"><b>Calendars</b><small>School and personal calendar links</small></div><svg><use href="#i-chevron"/></svg></button>
@@ -176,7 +183,7 @@
             <a class="row-item" href="/api/health/report/doctor" target="_blank" rel="noopener"><div class="grow"><b>Doctor summary</b><small>One page for appointments</small></div><svg><use href="#i-chevron"/></svg></a>
             <button type="button" class="row-item" data-view="settings"><div class="grow"><b>Settings</b><small>Garmin, bodyweight, reminders, install</small></div><svg><use href="#i-chevron"/></svg></button>
           </article>
-          <p class="faint" style="margin-top:16px">Coming next: drag blocks to move them, missed blocks that reschedule themselves, and quick add (&ldquo;dentist thu 3pm&rdquo;).</p>
+          
         </section>
 
         <!-- SCHOOL (read-only from School To Do) -->
@@ -293,7 +300,7 @@
       <div class="resume-bar" id="resume-bar" hidden></div>
       <nav class="tabbar" aria-label="Main">
         <button type="button" class="active" data-view="today" data-tab="today"><svg><use href="#i-sun"/></svg><span>Today</span></button>
-        <button type="button" data-view="week" data-tab="week"><svg><use href="#i-week"/></svg><span>Plan</span></button>
+        <button type="button" data-view="train" data-tab="train"><svg><use href="#i-train"/></svg><span>Train</span></button>
         <button type="button" data-view="health" data-tab="health"><svg><use href="#i-heart"/></svg><span>Health</span></button>
         <button type="button" data-view="more" data-tab="more"><svg><use href="#i-more"/></svg><span>More</span></button>
       </nav>
@@ -363,15 +370,15 @@
     <dialog id="session-editor-dialog" class="sheet"><form id="session-editor-form"><button class="sheet-close" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><p class="kicker">Edit workout</p><h2 id="editor-heading">Edit workout</h2><p class="muted">Move this session, adjust its workout, or cancel it. Logged sets stay in your history.</p><label>Workout name<input id="editor-title" maxlength="120"></label><div class="form-grid"><label>Date<input id="editor-date" type="date"></label><label>Time budget <span>minutes</span><input id="editor-minutes" type="number" min="10" max="360"></label></div><label>Session note<input id="editor-description" maxlength="500"></label><label>Exercises <span>One per line: Exercise — sets × rep range</span><textarea id="editor-workout" rows="8"></textarea></label><button class="btn btn-ghost full" id="editor-add-exercise" type="button">+ Add an exercise line</button><div class="sheet-actions"><button class="btn btn-danger" id="editor-cancel-session" type="button">Cancel workout</button><button class="btn btn-primary" type="submit">Save changes</button></div></form></dialog>
 
     <script>window.__compassBootState = "loading";</script>
-    <script src="/static/app.js?v=compass-2026-12-03-ui32" onerror="window.__compassBootState='failed: script-error'"></script>
-    <script src="/static/health.js?v=compass-2026-12-03-ui32"></script>
-    <script src="/static/schedule.js?v=compass-2026-12-03-ui32"></script>
-    <script src="/static/assistant.js?v=compass-2026-12-03-ui32"></script>
-    <script src="/static/planner.js?v=compass-2026-12-03-ui32"></script>
-    <script src="/static/calendar.js?v=compass-2026-12-03-ui32"></script>
-    <script src="/static/chat.js?v=compass-2026-12-03-ui32"></script>
-    <script src="/static/places.js?v=compass-2026-12-03-ui32"></script>
-    <script src="/static/routines.js?v=compass-2026-12-03-ui32"></script>
+    <script src="/static/app.js?v=compass-2026-12-04-ui33" onerror="window.__compassBootState='failed: script-error'"></script>
+    <script src="/static/health.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/schedule.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/assistant.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/planner.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/calendar.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/chat.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/places.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/routines.js?v=compass-2026-12-04-ui33"></script>
     <script>
       setTimeout(() => {
         if (window.__compassBootState === "ready" || window.__compassBootState.startsWith("failed:")) return;

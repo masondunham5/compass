@@ -101,12 +101,12 @@ let installPrompt = null;
 let editingSessionId = null;
 let activePlan = null;
 
-// Top-level tabs: Today · Week · Health (Train / Recovery / Progress) · More.
-const TAB_FOR_VIEW = { today: "today", week: "week", train: "health", workout: "health", recovery: "health", progress: "health", records: "health", more: "more", settings: "more", school: "more", work: "more" };
-const HEALTH_VIEWS = ["train", "recovery", "progress"];
+// Top-level tabs: Today · Train · Health (Recovery / Progress) · More (Plan calendar, school, work, settings).
+const TAB_FOR_VIEW = { today: "today", train: "train", workout: "train", recovery: "health", progress: "health", records: "health", more: "more", week: "more", settings: "more", school: "more", work: "more" };
+const HEALTH_VIEWS = ["recovery", "progress"];
 
 function selectView(view) {
-  if (view === "health") view = state.healthView || "train";  // the Health tab reopens its last sub-tab
+  if (view === "health") view = state.healthView || "recovery";  // the Health tab reopens its last sub-tab
   if (HEALTH_VIEWS.includes(view)) state.healthView = view;
   $$(".view").forEach(element => element.classList.toggle("active", element.id === `view-${view}`));
   $$(".tabbar [data-tab]").forEach(button => button.classList.toggle("active", button.dataset.tab === TAB_FOR_VIEW[view]));

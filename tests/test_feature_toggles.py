@@ -33,8 +33,7 @@ def flags(db):
 
 def test_empty_features_start_off_and_used_ones_on(db):
     start = flags(db)
-    assert start["habits"] is True  # the built-in habits count as in use
-    assert not any(on for key, on in start.items() if key != "habits")  # everything else is empty on a fresh install
+    assert not any(start.values())  # a fresh install starts lean (habits too: Today stays simple)
     db.execute("INSERT INTO goals (kind, title, target, created_on) VALUES ('bodyweight', 'Cut', 180, '2026-11-30')")
     assert flags(db)["goals"] is True  # adding data turns it on (no choice made yet)
     features.set_many(db, {"goals": False})

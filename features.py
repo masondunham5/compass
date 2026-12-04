@@ -13,7 +13,7 @@ from typing import Any
 
 # key: (label, what it is, SQL that's true when you already use it)
 FEATURES: dict[str, tuple[str, str, str]] = {
-    "habits": ("Daily habits", "A habit checklist on Today.", "SELECT 1 FROM habits LIMIT 1"),
+    "habits": ("Daily habits", "A habit checklist on Today.", "SELECT 1 WHERE 0"),  # off unless you turn it on: Today stays simple
     "goals": ("Goals", "Strength, bodyweight, mileage and VO₂ max goals in Progress.", "SELECT 1 FROM goals LIMIT 1"),
     "races": ("Race planning", "Race plans and their weekly mileage in Train.", "SELECT 1 FROM races LIMIT 1"),
     "body": ("Body & nutrition", "Measurements, weight trend and protein in Recovery.",
