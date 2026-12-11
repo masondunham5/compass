@@ -22,11 +22,11 @@ from exercises import canonical_exercise, estimate_1rm
 LIFESTYLE_TAGS = ["alcohol", "late caffeine", "late meal", "travel", "sick", "stressful day", "great day"]
 PAIN_AREAS = {
     "neck": ["shrug", "overhead press", "push press", "upright row"],
-    "shoulder (left)": ["bench", "overhead", "shoulder press", "lateral raise", "dips", "push press", "fly", "pec dec", "upright row", "arnold",
-                        "incline", "chest press", "floor press", "push-up", "military", "front raise"],
-    "shoulder (right)": ["bench", "overhead", "shoulder press", "lateral raise", "dips", "push press", "fly", "pec dec", "upright row", "arnold",
-                         "incline", "chest press", "floor press", "push-up", "military", "front raise"],
-    "elbow": ["skull crusher", "pushdown", "tricep extension", "curl", "close grip", "dips"],
+    "shoulder (left)": ["bench", "overhead", "shoulder press", "lateral raise", "dip", "push press", "fly", "pec dec", "upright row", "arnold",
+                        "incline", "chest press", "floor press", "push-up", "military", "front raise", "decline", "svend", "landmine press", "y-raise"],
+    "shoulder (right)": ["bench", "overhead", "shoulder press", "lateral raise", "dip", "push press", "fly", "pec dec", "upright row", "arnold",
+                         "incline", "chest press", "floor press", "push-up", "military", "front raise", "decline", "svend", "landmine press", "y-raise"],
+    "elbow": ["skull crusher", "pushdown", "tricep extension", "curl", "close grip", "dip"],
     "wrist": ["curl", "bench", "push-up", "front squat", "skull crusher"],
     "upper back": ["row", "pulldown", "pull-up", "chin-up", "deadlift"],
     "lower back": ["deadlift", "romanian", "row", "squat", "good morning", "back extension", "hip thrust"],

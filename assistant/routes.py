@@ -878,3 +878,19 @@ def outlook_disconnect() -> dict[str, Any]:
     with connection() as db:
         outlook.disconnect(db)
         return outlook.status(db)
+
+
+@router.get("/availability/text")
+def availability_text(days: int = 7, start: str = "", earliest: int = 9 * 60, latest: int = 17 * 60, min_minutes: int = 30,
+                      weekends: bool = False, keep_plan: bool = False) -> dict[str, Any]:
+    """Free times as ready-to-send text (More → Share availability)."""
+    from assistant import share
+    if not (0 <= earliest < latest <= 24 * 60) or min_minutes < 15:
+        raise HTTPException(status_code=400, detail="Pick a start time before the end time, and at least 15 minutes.")
+    try:
+        first = date.fromisoformat(start) if start else None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Start must be a date like 2026-12-15.") from error
+    with connection() as db:
+        return share.availability_text(db, start=first, days=days, earliest=earliest, latest=latest,
+                                       min_minutes=min_minutes, weekends=weekends, keep_plan=keep_plan)

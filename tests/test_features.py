@@ -34,7 +34,7 @@ def test_catalog_search_ranks_logged_exercises_first():
     assert results[0]["name"] == "Rope Pushdown"
     assert any(item["name"] == "My Odd Lift" for item in catalog.search_catalog(items, "odd"))
     assert all(item["group"] == "Back" for item in catalog.search_catalog(items, "", "Back"))
-    assert {item["name"] for item in catalog.search_catalog(items, "incline dumbbell")} == {"Incline Dumbbell Press", "Incline Dumbbell Curl"}
+    assert {item["name"] for item in catalog.search_catalog(items, "incline dumbbell")} == {"Incline Dumbbell Press", "Incline Dumbbell Curl", "Incline Dumbbell Fly"}
 
 
 def test_add_swap_edit_and_remove_exercises_keep_logged_sets_aligned():

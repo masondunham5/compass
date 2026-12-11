@@ -7,7 +7,7 @@
     <link rel="manifest" href="/static/manifest.webmanifest?v=2">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg?v=2">
     <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=2">
-    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-12-04-ui33">
+    <link rel="stylesheet" href="/static/styles.css?v=compass-2026-12-11-ui34">
     <title>Compass</title>
   </head>
   <body>
@@ -175,6 +175,7 @@
           <header class="page-head"><div><p class="kicker">Compass</p><h1 id="more-title">More</h1></div></header>
           <article class="card list-card">
             <button type="button" class="row-item" data-view="week"><div class="grow"><b>Plan</b><small>Calendar and to-dos (Outlook shows the same plan)</small></div><svg><use href="#i-chevron"/></svg></button>
+            <button type="button" class="row-item" data-view="share"><div class="grow"><b>Share availability</b><small>Your free times, ready to paste into an email or LinkedIn</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="school"><div class="grow"><b>School</b><small id="more-school-note">Assignments and deadlines from School To Do</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="work"><div class="grow"><b>Work schedule</b><small>Shifts during school terms and breaks</small></div><svg><use href="#i-chevron"/></svg></button>
             <button type="button" class="row-item" data-view="settings"><div class="grow"><b>Calendars</b><small>School and personal calendar links</small></div><svg><use href="#i-chevron"/></svg></button>
@@ -184,6 +185,22 @@
             <button type="button" class="row-item" data-view="settings"><div class="grow"><b>Settings</b><small>Garmin, bodyweight, reminders, install</small></div><svg><use href="#i-chevron"/></svg></button>
           </article>
           
+        </section>
+
+        <!-- SHARE AVAILABILITY -->
+        <section id="view-share" class="view" aria-labelledby="share-title">
+          <header class="page-head"><div><button class="back-link" type="button" data-view="more"><svg><use href="#i-back"/></svg>More</button><h1 id="share-title">Share availability</h1></div></header>
+          <form id="share-form" class="card stack">
+            <div class="segmented" id="share-days" role="group" aria-label="How far ahead"><button type="button" data-days="3">3 days</button><button type="button" data-days="7" class="active">7 days</button><button type="button" data-days="14">2 weeks</button></div>
+            <div class="form-grid"><label>From<select id="share-earliest"><option value="360">6:00 AM</option><option value="390">6:30 AM</option><option value="420">7:00 AM</option><option value="450">7:30 AM</option><option value="480">8:00 AM</option><option value="510">8:30 AM</option><option value="540">9:00 AM</option><option value="570">9:30 AM</option><option value="600">10:00 AM</option><option value="630">10:30 AM</option><option value="660">11:00 AM</option><option value="690">11:30 AM</option><option value="720">12:00 PM</option><option value="750">12:30 PM</option><option value="780">1:00 PM</option><option value="810">1:30 PM</option><option value="840">2:00 PM</option><option value="870">2:30 PM</option><option value="900">3:00 PM</option><option value="930">3:30 PM</option><option value="960">4:00 PM</option><option value="990">4:30 PM</option><option value="1020">5:00 PM</option><option value="1050">5:30 PM</option><option value="1080">6:00 PM</option><option value="1110">6:30 PM</option><option value="1140">7:00 PM</option><option value="1170">7:30 PM</option><option value="1200">8:00 PM</option><option value="1230">8:30 PM</option><option value="1260">9:00 PM</option><option value="1290">9:30 PM</option><option value="1320">10:00 PM</option></select></label><label>Until<select id="share-latest"><option value="360">6:00 AM</option><option value="390">6:30 AM</option><option value="420">7:00 AM</option><option value="450">7:30 AM</option><option value="480">8:00 AM</option><option value="510">8:30 AM</option><option value="540">9:00 AM</option><option value="570">9:30 AM</option><option value="600">10:00 AM</option><option value="630">10:30 AM</option><option value="660">11:00 AM</option><option value="690">11:30 AM</option><option value="720">12:00 PM</option><option value="750">12:30 PM</option><option value="780">1:00 PM</option><option value="810">1:30 PM</option><option value="840">2:00 PM</option><option value="870">2:30 PM</option><option value="900">3:00 PM</option><option value="930">3:30 PM</option><option value="960">4:00 PM</option><option value="990">4:30 PM</option><option value="1020">5:00 PM</option><option value="1050">5:30 PM</option><option value="1080">6:00 PM</option><option value="1110">6:30 PM</option><option value="1140">7:00 PM</option><option value="1170">7:30 PM</option><option value="1200">8:00 PM</option><option value="1230">8:30 PM</option><option value="1260">9:00 PM</option><option value="1290">9:30 PM</option><option value="1320">10:00 PM</option></select></label></div>
+            <label>Shortest slot<select id="share-min"><option value="30">30 min</option><option value="60">1 hour</option><option value="90">1.5 hours</option></select></label>
+            <label class="toggle-row"><input id="share-weekends" type="checkbox"><span><b>Include weekends</b></span></label>
+            <label class="toggle-row"><input id="share-keep-plan" type="checkbox"><span><b>Keep my planned study and workouts</b><small>Off: Compass moves them around whatever you book.</small></span></label>
+          </form>
+          <h2 class="section-title">Message</h2>
+          <textarea id="share-text" class="card share-text" rows="10" aria-label="Availability message (you can edit it)"></textarea>
+          <button class="btn btn-primary full" type="button" id="share-copy" style="margin-top:12px">Copy</button>
+          <p class="faint" id="share-note">Busy time comes from your calendars, Outlook, your events and work shifts, with 15 minutes kept clear around each.</p>
         </section>
 
         <!-- SCHOOL (read-only from School To Do) -->
@@ -370,15 +387,16 @@
     <dialog id="session-editor-dialog" class="sheet"><form id="session-editor-form"><button class="sheet-close" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button><p class="kicker">Edit workout</p><h2 id="editor-heading">Edit workout</h2><p class="muted">Move this session, adjust its workout, or cancel it. Logged sets stay in your history.</p><label>Workout name<input id="editor-title" maxlength="120"></label><div class="form-grid"><label>Date<input id="editor-date" type="date"></label><label>Time budget <span>minutes</span><input id="editor-minutes" type="number" min="10" max="360"></label></div><label>Session note<input id="editor-description" maxlength="500"></label><label>Exercises <span>One per line: Exercise — sets × rep range</span><textarea id="editor-workout" rows="8"></textarea></label><button class="btn btn-ghost full" id="editor-add-exercise" type="button">+ Add an exercise line</button><div class="sheet-actions"><button class="btn btn-danger" id="editor-cancel-session" type="button">Cancel workout</button><button class="btn btn-primary" type="submit">Save changes</button></div></form></dialog>
 
     <script>window.__compassBootState = "loading";</script>
-    <script src="/static/app.js?v=compass-2026-12-04-ui33" onerror="window.__compassBootState='failed: script-error'"></script>
-    <script src="/static/health.js?v=compass-2026-12-04-ui33"></script>
-    <script src="/static/schedule.js?v=compass-2026-12-04-ui33"></script>
-    <script src="/static/assistant.js?v=compass-2026-12-04-ui33"></script>
-    <script src="/static/planner.js?v=compass-2026-12-04-ui33"></script>
-    <script src="/static/calendar.js?v=compass-2026-12-04-ui33"></script>
-    <script src="/static/chat.js?v=compass-2026-12-04-ui33"></script>
-    <script src="/static/places.js?v=compass-2026-12-04-ui33"></script>
-    <script src="/static/routines.js?v=compass-2026-12-04-ui33"></script>
+    <script src="/static/app.js?v=compass-2026-12-11-ui34" onerror="window.__compassBootState='failed: script-error'"></script>
+    <script src="/static/health.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/schedule.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/assistant.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/planner.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/calendar.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/chat.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/places.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/routines.js?v=compass-2026-12-11-ui34"></script>
+    <script src="/static/share.js?v=compass-2026-12-11-ui34"></script>
     <script>
       setTimeout(() => {
         if (window.__compassBootState === "ready" || window.__compassBootState.startsWith("failed:")) return;

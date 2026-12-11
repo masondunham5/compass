@@ -61,8 +61,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 }
 .view { display: none; }
 .view.active { display: block; animation: fade .18s ease-out; }
-/* Transform only: if a throttled tab pauses the animation, content is still fully visible. */
-@keyframes fade { from { transform: translateY(4px); } to { transform: none; } }
+@keyframes fade { from { opacity: .4; } to { opacity: 1; } }  /* opacity only: a transform here would pin fixed bars (rest timer) to the page while it runs */
 
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
 .kicker { margin: 0 0 4px; color: var(--muted); font-size: 1rem; }
@@ -856,3 +855,20 @@ body.has-resume-bar .chat-fab { bottom: calc(var(--tabbar-h) + env(safe-area-ins
    and the planner's check-in and fuel cards stay in Plan (More → Plan). */
 #view-today #agenda-card, #view-today #focus-strip, #view-today #checkin-today, #view-today #fuel-today { display: none !important; }
 .more-details { margin-top: 22px; }
+
+/* Workout: the rest timer is pinned above the tab bar (not sticky inside the page, which jumped
+   and scrolled with the list on phones), and the page never rubber-bands the bars around. */
+html, body { overscroll-behavior-y: none; }
+.rest-bar {
+  position: fixed; z-index: 18; left: 12px; right: 12px; margin: 0 auto; max-width: 616px;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px);
+}
+#view-workout { padding-bottom: 86px; }
+@media (min-width: 1100px) { .rest-bar { left: calc(var(--rail) + 24px); right: 24px; bottom: 20px; } }
+/* While typing on a phone the keyboard is up: fixed bars float over the fields and drift as the
+   page scrolls, so hide them until the field is done (the rest bar drops to the bottom edge). */
+body.typing .tabbar, body.typing .resume-bar, body.typing .chat-fab, body.typing .undo-bar { display: none !important; }
+body.typing .rest-bar { bottom: 8px; }
+.share-text { width: 100%; min-height: 220px; padding: 14px 16px; resize: vertical; line-height: 1.5; font-size: .95rem; border: 1px solid var(--line); }
+/* The chat button sat on top of "Finish workout": hide it while a workout is on screen. */
+body:has(#view-workout.active) .chat-fab { display: none; }

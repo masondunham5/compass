@@ -102,7 +102,7 @@ let editingSessionId = null;
 let activePlan = null;
 
 // Top-level tabs: Today · Train · Health (Recovery / Progress) · More (Plan calendar, school, work, settings).
-const TAB_FOR_VIEW = { today: "today", train: "train", workout: "train", recovery: "health", progress: "health", records: "health", more: "more", week: "more", settings: "more", school: "more", work: "more" };
+const TAB_FOR_VIEW = { today: "today", train: "train", workout: "train", recovery: "health", progress: "health", records: "health", more: "more", share: "more", week: "more", settings: "more", school: "more", work: "more" };
 const HEALTH_VIEWS = ["recovery", "progress"];
 
 function selectView(view) {
@@ -115,6 +115,7 @@ function selectView(view) {
   if (view === "week" && window.renderWeek) window.renderWeek();
   if (view === "school" && window.renderSchool) window.renderSchool().catch(error => { $("#school-status").textContent = error.message; });
   if (view === "work" && window.renderWork) window.renderWork();
+  if (view === "share" && window.renderShare) window.renderShare();
   if (view !== "workout") { state.returnView = view; holdScreenAwake(false); if (activeWorkout()?.onScreen) saveActiveWorkout({ onScreen: false }); }
   renderResumeBar();
   window.scrollTo({ top: 0 });
@@ -1439,3 +1440,23 @@ function bootCompass() {
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootCompass);
 else bootCompass();
+
+/* Set fields: tapping a number clears it so you can type the new one straight away (the old
+   number stays visible as a hint); leave it blank and the old number comes back. */
+document.addEventListener("focusin", event => {
+  const input = event.target;
+  if (input.matches?.("input, textarea, select") && matchMedia("(pointer: coarse)").matches) document.body.classList.add("typing");
+  if (!input.matches?.(".set-row input") || input.dataset.cleared) return;
+  input.dataset.cleared = "1";
+  input.dataset.before = input.value;
+  input.dataset.hint = input.placeholder;
+  if (input.value !== "") { input.placeholder = input.value; input.value = ""; }
+});
+document.addEventListener("focusout", event => {
+  const input = event.target;
+  setTimeout(() => { if (!document.activeElement?.matches?.("input, textarea, select")) document.body.classList.remove("typing"); }, 50);
+  if (!input.matches?.(".set-row input") || !input.dataset.cleared) return;
+  if (input.value === "" && input.dataset.before) input.value = input.dataset.before;
+  input.placeholder = input.dataset.hint || "";
+  delete input.dataset.cleared; delete input.dataset.before; delete input.dataset.hint;
+});
