@@ -765,7 +765,8 @@ async function openSession(sessionId, options = {}) {
       : p ? `<span class="${p.change > 0 ? "progression-up" : ""}">Next ${p.weight ? `${p.weight} × ` : "BW × "}${p.reps}${p.change > 0 ? ` (+${p.change})` : p.change < 0 ? ` (${p.change})` : ""}</span>`
       : "No baseline";
     const tools = done ? "" : `<div class="exercise-tools"><button type="button" data-tool="add-set">+ Set</button><button type="button" data-tool="edit">Edit</button><button type="button" data-tool="swap">Swap</button><button type="button" data-tool="remove" class="danger">Remove</button></div>`;
-    return `<article class="card exercise" data-index="${exercise.index}"><div class="exercise-head"><div><h3>${esc(exercise.name)}</h3><p>${count} × ${esc(exercise.target_reps)} · rest ${Math.floor((exercise.rest_seconds || 90) / 60)}:${String((exercise.rest_seconds || 90) % 60).padStart(2, "0")} · ${esc(exercise.starting_guide)}</p></div><span class="last">${last}</span></div><div class="set-grid"><div class="set-labels"><span>SET</span><span>LB</span><span>REPS</span><span>RPE</span><span></span><span></span></div>${Array.from({ length: count }, (_, index) => setRow(exercise, index + 1, exercise.sets?.find(log => log.set_number === index + 1))).join("")}</div>${exercise.pain_warning ? `<div class="pain-warning">${esc(exercise.pain_warning.message)}${exercise.pain_warning.swaps?.length ? `<br><span>Swaps: ${esc(exercise.pain_warning.swaps.join(", "))}</span>` : ""}</div>` : ""}${tools}</article>`;
+    const grip = done || session.exercises.length < 2 ? "" : `<button type="button" class="drag-handle" aria-label="Move ${esc(exercise.name)}: drag, or use the arrow keys"><svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="16" r="1.6"/><circle cx="9" cy="16" r="1.6"/></svg></button>`;
+    return `<article class="card exercise" data-index="${exercise.index}"><div class="exercise-head">${grip}<div class="exercise-title"><h3>${esc(exercise.name)}</h3><p>${count} × ${esc(exercise.target_reps)} · rest ${Math.floor((exercise.rest_seconds || 90) / 60)}:${String((exercise.rest_seconds || 90) % 60).padStart(2, "0")} · ${esc(exercise.starting_guide)}</p></div><span class="last">${last}</span></div><div class="set-grid"><div class="set-labels"><span>SET</span><span>LB</span><span>REPS</span><span>RPE</span><span></span><span></span></div>${Array.from({ length: count }, (_, index) => setRow(exercise, index + 1, exercise.sets?.find(log => log.set_number === index + 1))).join("")}</div>${exercise.pain_warning ? `<div class="pain-warning">${esc(exercise.pain_warning.message)}${exercise.pain_warning.swaps?.length ? `<br><span>Swaps: ${esc(exercise.pain_warning.swaps.join(", "))}</span>` : ""}</div>` : ""}${tools}</article>`;
   }).join("");
   const addButton = done ? "" : `<button class="btn btn-ghost full add-exercise" type="button" id="add-exercise">${icon("plus")}Add exercise</button>`;
   target.innerHTML = `${header}<div class="workout-progress"><i></i></div>${exercises}${addButton}<div class="rest-bar"><button class="timer" type="button" id="timer-toggle"><b id="rest-clock">01:30</b><span>Rest</span></button>${done ? "" : '<button class="btn btn-primary" type="button" id="finish-session">Finish workout</button>'}</div>`;
@@ -777,6 +778,7 @@ async function openSession(sessionId, options = {}) {
     const exercise = session.exercises.find(item => item.index === index);
     card.querySelectorAll("[data-tool]").forEach(button => button.onclick = () => exerciseTool(button.dataset.tool, exercise));
   });
+  enableReorder(target);
   $("#timer-toggle").onclick = () => (timerId ? stopTimer() : startTimer());
   if (!done) holdScreenAwake(true);
   const firstRest = session.exercises[0]?.rest_seconds;
@@ -836,6 +838,82 @@ async function refreshWorkout() {
     });
   });
   window.scrollTo({ top: scroll });
+}
+
+// Reorder exercises: press the grip and every card folds to its name, drag it into place, let go to save.
+// Logged sets move with their exercise (the server re-indexes them). Arrow keys on the grip move one step.
+function enableReorder(container) {
+  container.querySelectorAll(".drag-handle").forEach(handle => {
+    handle.addEventListener("pointerdown", event => dragExercise(event, handle));
+    handle.addEventListener("keydown", event => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const cards = [...container.querySelectorAll(".exercise")];
+      const from = cards.indexOf(handle.closest(".exercise"));
+      const to = from + (event.key === "ArrowUp" ? -1 : 1);
+      if (to < 0 || to >= cards.length) return;
+      const order = cards.map(card => Number(card.dataset.index));
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      saveExerciseOrder(order).then(() => $$("#workout .drag-handle")[to]?.focus());
+    });
+  });
+}
+
+function dragExercise(event, handle) {
+  if (event.button > 0) return;
+  event.preventDefault();
+  const card = handle.closest(".exercise");
+  const cards = [...card.parentElement.querySelectorAll(".exercise")];
+  const from = cards.indexOf(card);
+  document.body.classList.add("reordering");
+  const folded = card.getBoundingClientRect();
+  window.scrollBy(0, folded.top + folded.height / 2 - event.clientY);  // keep the card under your finger
+  const rects = cards.map(item => item.getBoundingClientRect());
+  const mids = rects.map(rect => rect.top + rect.height / 2);
+  const gap = rects.length > 1 ? Math.max(0, rects[1].top - rects[0].bottom) : 0;
+  const room = rects[from].height + gap;
+  const startY = event.clientY;
+  let to = from;
+  card.classList.add("dragging");
+  handle.setPointerCapture?.(event.pointerId);
+  navigator.vibrate?.(10);
+  const move = moveEvent => {
+    const dy = moveEvent.clientY - startY;
+    card.style.transform = `translateY(${dy}px)`;
+    const centre = mids[from] + dy;
+    to = cards.filter((_, i) => i !== from && mids[i] < centre).length;
+    cards.forEach((item, i) => {
+      if (i === from) return;
+      const shift = i > from && i <= to ? -room : i < from && i >= to ? room : 0;
+      item.style.transform = shift ? `translateY(${shift}px)` : "";
+    });
+  };
+  const end = () => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", end);
+    handle.removeEventListener("pointercancel", end);
+    cards.forEach(item => { item.style.transform = ""; });
+    card.classList.remove("dragging");
+    const order = cards.map(item => Number(item.dataset.index));
+    if (to !== from) {
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      const rest = cards.filter((_, i) => i !== from);  // move it now so nothing flickers while saving
+      card.parentElement.insertBefore(card, rest[to] || rest[rest.length - 1].nextSibling);
+    }
+    document.body.classList.remove("reordering");
+    card.scrollIntoView({ block: "nearest" });
+    if (to !== from) saveExerciseOrder(order);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+}
+
+async function saveExerciseOrder(order) {
+  try {
+    await api(`/api/sessions/${encodeURIComponent(state.workout.id)}/exercises/order`, { method: "PUT", body: JSON.stringify({ order }) });
+  } catch (error) { alert(error.message); }
+  await refreshWorkout();
 }
 
 async function exerciseTool(tool, exercise) {

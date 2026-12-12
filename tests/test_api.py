@@ -60,6 +60,11 @@ def test_build_and_edit_a_workout_over_http(client):
     detail = client.patch(f"/api/sessions/{sid}/exercises/1", json={"sets": 3, "weight": 30}).json()
     assert detail["exercises"][1]["target_sets"] == 3 and detail["exercises"][1]["target_weight"] == 30
     assert client.delete(f"/api/sessions/{sid}/exercises/5").status_code == 404
+    moved = client.put(f"/api/sessions/{sid}/exercises/order", json={"order": [1, 0]}).json()
+    assert [e["name"] for e in moved["exercises"]][0] == "Cable Fly"
+    assert moved["exercises"][1]["sets"][0]["weight"] == 225  # the logged set moved with bench
+    assert client.put(f"/api/sessions/{sid}/exercises/order", json={"order": [0, 0]}).status_code == 409
+    client.put(f"/api/sessions/{sid}/exercises/order", json={"order": [1, 0]})
     assert client.post(f"/api/sessions/{sid}/exercises", json={"name": "Dips", "replace_index": 0}).status_code == 409  # sets logged
     assert client.post(f"/api/sessions/{sid}/complete", json={"minutes": 40}).status_code == 200
     assert client.get("/api/history").json()["sessions"][0]["sets_logged"] == 1

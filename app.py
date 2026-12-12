@@ -155,6 +155,10 @@ class ExerciseInput(BaseModel):
     replace_index: int | None = Field(default=None, ge=0)
 
 
+class ExerciseOrder(BaseModel):
+    order: list[int] = Field(min_length=1, max_length=40)
+
+
 class ExerciseUpdate(BaseModel):
     sets: int | None = Field(default=None, ge=1, le=12)
     reps: str | None = Field(default=None, max_length=12)
@@ -1168,6 +1172,21 @@ def update_exercise(session_id: str, index: int, payload: ExerciseUpdate) -> dic
         weight = None if payload.clear_weight else (payload.weight if payload.weight is not None else line_target_weight(prescription))
         workout[index] = format_workout_line(name, payload.sets or sets, payload.reps or reps, weight)
         db.execute("UPDATE sessions SET workout_json = ? WHERE id = ?", (json.dumps(workout), session_id))
+    return session_detail(session_id)
+
+
+@app.put("/api/sessions/{session_id}/exercises/order")
+def reorder_exercises(session_id: str, payload: ExerciseOrder) -> dict[str, Any]:
+    """Reorder a workout. `order` lists the current indices in their new order; logged sets move with their exercise."""
+    with connection() as db:
+        workout = _session_workout(db, session_id)
+        if sorted(payload.order) != list(range(len(workout))):
+            raise HTTPException(status_code=409, detail="The workout changed. Refresh and try again.")
+        shift = len(workout) + 1000  # park every index out of the way first (set_logs has a unique index)
+        db.execute("UPDATE set_logs SET exercise_index = exercise_index + ? WHERE session_id = ?", (shift, session_id))
+        for new_index, old_index in enumerate(payload.order):
+            db.execute("UPDATE set_logs SET exercise_index = ? WHERE session_id = ? AND exercise_index = ?", (new_index, session_id, old_index + shift))
+        db.execute("UPDATE sessions SET workout_json = ? WHERE id = ?", (json.dumps([workout[i] for i in payload.order]), session_id))
     return session_detail(session_id)
 
 
