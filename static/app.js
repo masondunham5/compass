@@ -1093,7 +1093,7 @@ async function submitRunEditor(event) {
 /* Races */
 
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const PHASE_COLORS = { Base: "#3d3a5c", Build: "var(--stage-light)", Peak: "var(--stage-deep)", Taper: "var(--stage-rem)", "Race week": "var(--stage-rem)" };
+const PHASE_COLORS = { Base: "var(--surface-2)", Build: "var(--stage-light)", Peak: "var(--stage-deep)", Taper: "var(--stage-rem)", "Race week": "var(--stage-rem)" };
 let editingRace = null;
 
 function renderRaces() {
@@ -1538,3 +1538,18 @@ document.addEventListener("focusout", event => {
   input.placeholder = input.dataset.hint || "";
   delete input.dataset.cleared; delete input.dataset.before; delete input.dataset.hint;
 });
+
+// Settings → Appearance: theme (dark / light / match phone) and accent color, saved on this device.
+function renderAppearance() {
+  const theme = (() => { try { return localStorage.getItem("compass.theme") || "dark"; } catch { return "dark"; } })();
+  const accent = (() => { try { return localStorage.getItem("compass.accent") || window.ACCENTS.Green; } catch { return window.ACCENTS.Green; } })();
+  $$("#theme-choice [data-theme-choice]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme));
+    button.onclick = () => { try { localStorage.setItem("compass.theme", button.dataset.themeChoice); } catch { /* storage blocked */ } window.applyAppearance(); renderAppearance(); };
+  });
+  const swatches = $("#accent-choice");
+  if (!swatches) return;
+  swatches.innerHTML = Object.entries(window.ACCENTS).map(([name, value]) => `<button type="button" style="--sw:${value}" aria-label="${name}" title="${name}" aria-pressed="${value.toLowerCase() === accent.toLowerCase()}" data-accent="${value}">${value.toLowerCase() === accent.toLowerCase() ? "✓" : ""}</button>`).join("");
+  swatches.querySelectorAll("[data-accent]").forEach(button => button.onclick = () => { try { localStorage.setItem("compass.accent", button.dataset.accent); } catch { /* storage blocked */ } window.applyAppearance(); renderAppearance(); });
+}
+renderAppearance();

@@ -1,4 +1,4 @@
-const CACHE = "compass-v24";
+const CACHE = "compass-v25";
 
 self.addEventListener("install", event => {
   event.waitUntil(
